@@ -6,15 +6,20 @@ Masaüstü simgelerini yarı saydam kutularda (fence) düzenleyen, hafif ve bağ
 
 ## Özellikler
 
-**Kutular**
+**Kutular ve sekmeler**
 - Birden çok kutu, sürükle-bırak ile simge taşıma ve sıralama, kutular arası taşıma
+- **Sekmeli kutular:** aynı kutuya birden fazla normal sekme veya Klasör Portalı sekmesi ekleme (`+`), sekmeleri sıralama veya dışarı sürükleyip ayrı kutu olarak çıkarma
 - Akrilik / bulanık / saydam koyu arka plan
+- Görünürlük modları: Normal, **Üzerine gelince göster (Hover-Reveal)** ve **Bukalemun (Chameleon)**
 - Başlığa çift tıkla katla (roll-up), üstüne gelince geçici aç
 - Kilitleme: kutular yanlışlıkla taşınmaz ve boyutlandırılmaz
 - Grid snap: ekran kenarlarına ve diğer kutulara manyetik yapışma (**Alt** basılıyken kapalı)
 
-**Masaüstü**
-- Boş masaüstüne çift tıkla tüm kutuları gizle / göster (Quick-Hide)
+**Masaüstü ve sayfalar**
+- Boş masaüstüne çift tıkla tüm kutuları gizle / göster (Quick-Hide) + kutu bazlı **Hızlı Gizlemeden Hariç Tut**
+- **Peek:** kısayol (varsayılan `` Alt+` ``) veya tepsi simgesine tek tıkla tüm kutuları açık pencerelerin üstüne anlık getir
+- **Çizerek kutu oluşturma:** boş masaüstünde sağ tıkla (veya Alt+sol tıkla) dikdörtgen sürükleyip yeni kutu ya da klasör portalı aç
+- **Masaüstü sayfaları:** birden fazla sayfa oluşturma, `Alt + Sol/Sağ Ok` veya `Alt + Fare Tekerleği` ile kaydırmalı geçiş ve alt ortada sayfa göstergesi (`● ○ ○`)
 - İsteğe bağlı: Windows'un kendi masaüstü simgelerini gizle
 - Masaüstüne eklenen yeni dosyalar otomatik olarak bir kutuya yerleşir
 
@@ -30,7 +35,7 @@ Masaüstü simgelerini yarı saydam kutularda (fence) düzenleyen, hafif ve bağ
 - Aç, Klasörde Göster, Kopyala, satır içi Yeniden Adlandır (F2), Geri Dönüşüm Kutusu'na Taşı, Özellikler
 
 **Sistem tepsisi**
-- Yeni Kutu, Yeni Klasör Portalı, Tümünü Gizle/Göster, Kutuları Kilitle, Ayarlar, Windows ile Başlat, Çıkış
+- Yeni Kutu, Yeni Klasör Portalı, Sayfalar (geçiş / ekle / yeniden adlandır / sil), Tümünü Gizle/Göster, Peek, Kutuları Kilitle, Ayarlar, Windows ile Başlat, Çıkış
 
 **Çoklu monitör ve DPI**
 - Per-Monitor V2 DPI farkındalığı

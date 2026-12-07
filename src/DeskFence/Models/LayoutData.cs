@@ -26,6 +26,31 @@ public enum SortMode
     Type
 }
 
+/// <summary>Fare kutunun dışındayken kutunun nasıl göründüğü.</summary>
+public enum FenceVisibilityMode
+{
+    /// <summary>Her zaman aynı opaklık.</summary>
+    Normal,
+
+    /// <summary>Fare dışarıdayken arka plan ve başlık kaybolur, yalnızca simgeler görünür.</summary>
+    HoverReveal,
+
+    /// <summary>Fare dışarıdayken kutunun tamamı (simgeler dahil) düşük opaklığa iner.</summary>
+    Chameleon
+}
+
+/// <summary>Boş masaüstünde sürükleyerek kutu çizmenin tetikleyicisi.</summary>
+public enum DragCreateTrigger
+{
+    Off,
+
+    /// <summary>Sağ tuş basılıyken sürükle (sürüklemeden sağ tık = Windows menüsü).</summary>
+    RightDrag,
+
+    /// <summary>Alt basılıyken sol tuşla sürükle.</summary>
+    AltLeftDrag
+}
+
 /// <summary>Uygulama geneli ayarlar.</summary>
 public sealed class AppSettings
 {
@@ -70,25 +95,46 @@ public sealed class AppSettings
     /// ~1500 daha az tutamaç). Akrilik/bulanıklığı DWM yapar; bu ayardan etkilenmez. Yeniden başlatınca geçerli.
     /// </summary>
     public bool HardwareAcceleration { get; set; }
+
+    /// <summary>Kutu kendi modunu seçmemişse kullanılan görünürlük modu.</summary>
+    public FenceVisibilityMode DefaultVisibilityMode { get; set; } = FenceVisibilityMode.Normal;
+
+    /// <summary>Bukalemun modunda fare dışarıdayken kutunun opaklığı (0,1–0,6).</summary>
+    public double ChameleonOpacity { get; set; } = 0.3;
+
+    /// <summary>Peek kısayolu ("Alt+Oem3" biçiminde; boş = kısayol yok). Oem3: Esc'nin altındaki tuş.</summary>
+    public string PeekHotKey { get; set; } = "Alt+Oem3";
+
+    /// <summary>Boş masaüstünde sürükleyerek kutu çizme.</summary>
+    public DragCreateTrigger DragCreateTrigger { get; set; } = DragCreateTrigger.RightDrag;
+
+    /// <summary>Masaüstünde Alt+Sol/Sağ Ok ve Alt+Fare Tekerleği ile sayfalar arası geçiş.</summary>
+    public bool PageSwitchEnabled { get; set; } = true;
 }
 
 /// <summary>layout.json dosyasının kök nesnesi.</summary>
 public sealed class LayoutData
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
     public AppSettings Settings { get; set; } = new();
 
     /// <summary>
-    /// Varsayılan kutu: yeni masaüstü öğeleri buraya eklenir, silinen kutuların öğeleri buraya taşınır.
-    /// Geçersizse listedeki ilk kutu varsayılan sayılır.
+    /// Varsayılan kutu (veya sekme): yeni masaüstü öğeleri buraya eklenir, silinen kutuların öğeleri buraya taşınır.
+    /// Geçersizse listedeki ilk normal kutu/sekme varsayılan sayılır.
     /// </summary>
     public Guid? DefaultFenceId { get; set; }
 
     /// <summary>Bu yerleşimin kaydedildiği ekran düzeni (bkz. DisplayLayout.Signature).</summary>
     public string? DisplaySignature { get; set; }
+
+    /// <summary>Masaüstü sayfalarının adları (dizin = PageIndex). Eski dosyalarda yoksa ["Sayfa 1"] oluşturulur.</summary>
+    public List<string> PageNames { get; set; } = new();
+
+    /// <summary>Son etkin masaüstü sayfası dizini.</summary>
+    public int CurrentPageIndex { get; set; }
 
     public List<FenceConfig> Fences { get; set; } = new();
 }

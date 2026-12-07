@@ -64,13 +64,13 @@ public static class SortRuleEngine
         }
     }
 
-    /// <summary>Kutunun kurallarından herhangi biri öğeye uyuyor mu?</summary>
-    public static bool AnyMatches(FenceConfig fence, string fullPath, bool isFolder) =>
-        !fence.IsFolderPortal && fence.Rules.Any(r => Matches(r, fullPath, isFolder));
+    /// <summary>Kutunun veya sekmenin kurallarından herhangi biri öğeye uyuyor mu?</summary>
+    public static bool AnyMatches(IFenceBucket bucket, string fullPath, bool isFolder) =>
+        !bucket.IsFolderPortal && bucket.Rules.Any(r => Matches(r, fullPath, isFolder));
 
-    /// <summary>Kutular verilen sırayla denenir; kuralı öğeye uyan ilk kutu (yoksa null).</summary>
-    public static FenceConfig? FindTarget(IEnumerable<FenceConfig> fences, string fullPath, bool isFolder) =>
-        fences.FirstOrDefault(f => AnyMatches(f, fullPath, isFolder));
+    /// <summary>Kutular/sekmeler verilen sırayla denenir; kuralı öğeye uyan ilk birim (yoksa null).</summary>
+    public static IFenceBucket? FindTarget(IEnumerable<IFenceBucket> buckets, string fullPath, bool isFolder) =>
+        buckets.FirstOrDefault(b => AnyMatches(b, fullPath, isFolder));
 
     /// <summary>Kuralın kısa açıklaması: "Uzantı: .pdf, .docx".</summary>
     public static string Describe(SortRule rule) => rule.Kind switch

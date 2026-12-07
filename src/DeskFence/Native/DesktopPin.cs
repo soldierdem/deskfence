@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using static DeskFence.Native.NativeMethods;
 
@@ -59,6 +59,7 @@ internal sealed class DesktopPin : IDisposable
     /// </summary>
     public void AttachToDesktop()
     {
+        if (IsRaised) return; // Peek sırasında sahipsiz kalmalı; Lower() yeniden bağlar.
         IntPtr host = DesktopShell.FindDesktopHost();
         if (host == IntPtr.Zero) return;
 
@@ -95,6 +96,33 @@ internal sealed class DesktopPin : IDisposable
     /// Kasıtlı kapanışta ve Quick-Hide sırasında true yapılır.
     /// </summary>
     public bool HideAllowed { get; set; }
+
+    /// <summary>Peek açık: pencere geçici olarak tüm pencerelerin üstünde; z-sırası en alta zorlanmaz.</summary>
+    public bool IsRaised { get; private set; }
+
+    /// <summary>
+    /// Peek: pencereyi masaüstü katmanından çıkarıp en üste (topmost) alır. Önce sahiplik kaldırılır:
+    /// sahibi masaüstü olan bir pencereyi topmost yapmak sahibini de etkileyebilir; masaüstü penceresinin
+    /// öne gelmesi istenmez.
+    /// </summary>
+    public void Raise()
+    {
+        IntPtr hwnd = Handle;
+        IsRaised = true;
+        SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, IntPtr.Zero);
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    /// <summary>Peek bitti: topmost kaldırılır, masaüstüne yeniden bağlanır ve en alta iner.</summary>
+    public void Lower()
+    {
+        if (!IsRaised) return;
+        IntPtr hwnd = Handle;
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        IsRaised = false;
+        AttachToDesktop();
+        SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
@@ -140,8 +168,8 @@ internal sealed class DesktopPin : IDisposable
         bool changed = false;
 
         // Her z-sırası değişikliğini (tıklayıp etkinleştirme dahil) en alta çevir.
-        // Sahibimiz masaüstü olduğundan sistem bizi yine de onun hemen üstünde tutar.
-        if ((wp.flags & SWP_NOZORDER) == 0 && wp.hwndInsertAfter != HWND_BOTTOM)
+        // Sahibimiz masaüstü olduğundan sistem bizi yine de onun hemen üstünde tutar. Peek sırasında değil.
+        if (!IsRaised && (wp.flags & SWP_NOZORDER) == 0 && wp.hwndInsertAfter != HWND_BOTTOM)
         {
             wp.hwndInsertAfter = HWND_BOTTOM;
             wp.flags |= SWP_NOOWNERZORDER; // Masaüstü penceresini (sahibi) öne taşıma.

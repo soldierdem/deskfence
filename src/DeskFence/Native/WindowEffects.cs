@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Windows.Media;
 using DeskFence.Models;
 using static DeskFence.Native.NativeMethods;
@@ -52,6 +52,15 @@ internal static class WindowEffects
     /// Win10'da DWM köşe yuvarlama olmadığı için pencere bölgesini yuvarlatır (bulanıklık da kırpılır).
     /// Win11'de hiçbir şey yapmaz. Her boyut değişiminde çağrılmalı.
     /// </summary>
+    /// <summary>Win11 DWM çerçeve çizgisini gösterir/gizler (görünürlük modlarında kutu kaybolurken).</summary>
+    public static void SetBorderVisible(IntPtr hwnd, bool visible, Color border)
+    {
+        if (!IsWindows11) return;
+        const int DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
+        int colorRef = visible ? border.R | (border.G << 8) | (border.B << 16) : DWMWA_COLOR_NONE;
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref colorRef, sizeof(int));
+    }
+
     public static void ApplyRoundRegion(IntPtr hwnd, int radiusPx)
     {
         if (IsWindows11 || !GetWindowRect(hwnd, out RECT r)) return;

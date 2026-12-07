@@ -19,7 +19,7 @@ namespace DeskFence.Services;
 /// listesindedir ve o listedeki sıra görüntüleme sırasıdır. Yeni öğeler varsayılan kutuya eklenir.
 /// </para>
 /// </summary>
-public sealed class FenceManager : IDisposable
+public sealed partial class FenceManager : IDisposable
 {
     private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(500);
 
@@ -34,7 +34,7 @@ public sealed class FenceManager : IDisposable
     private readonly ShellWorker _portalShell = new("DeskFence.PortalShell");
     private readonly DesktopService _desktop;
     private readonly IconService _icons;
-    private readonly QuickHideService _quickHide;
+    private readonly DesktopMouseService _mouse;
 
     // Yeniden taramalarda aynı nesneler korunur: ikonlar tekrar yüklenmez, seçim kaybolmaz.
     private readonly Dictionary<string, DesktopItemViewModel> _items = new(StringComparer.OrdinalIgnoreCase);
@@ -60,12 +60,13 @@ public sealed class FenceManager : IDisposable
     {
         _persistence = persistence;
         _layout = persistence.Load();
+        EnsurePagesInitialized();
         _saveTimer = new DispatcherTimer { Interval = SaveDelay };
         _saveTimer.Tick += (_, _) => SaveNow();
         _desktop = new DesktopService(_shell);
         _icons = new IconService(_shell);
-        _quickHide = new QuickHideService(Application.Current.Dispatcher);
-        _quickHide.Triggered += (_, _) => ToggleQuickHide();
+        _mouse = new DesktopMouseService(Application.Current.Dispatcher);
+        InitInteraction();
 
         // Ekran değişikliği olayları art arda gelir (monitör takılırken birkaç kez): sakinleşince bir kez işle.
         _displayTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
@@ -86,19 +87,22 @@ public sealed class FenceManager : IDisposable
     /// </summary>
     public List<IItemCommandProvider> ItemCommandProviders { get; } = new() { new BuiltInItemCommands() };
 
-    /// <summary>Masaüstü öğelerini tutan (portal olmayan) kutular, layout sırasıyla.</summary>
-    private IEnumerable<FenceConfig> NormalFences => _layout.Fences.Where(f => !f.IsFolderPortal);
+    /// <summary>Masaüstü öğelerini tutan (portal olmayan) tüm kutu ve sekmeler, layout sırasıyla.</summary>
+    private IEnumerable<IFenceBucket> AllNormalBuckets => _layout.Fences.SelectMany(f => f.NormalBuckets);
+
+    /// <summary>Tüm kutu ve sekmelerdeki bütün içerik birimleri.</summary>
+    private IEnumerable<IFenceBucket> AllBuckets => _layout.Fences.SelectMany(f => f.AllBuckets);
 
     public bool IsShuttingDown => _shuttingDown;
 
     /// <summary>Kutular Quick-Hide ile gizli mi?</summary>
     public bool IsQuickHidden => _quickHidden;
 
-    /// <summary>Varsayılan kutu: yeni öğeler buraya gelir, silinen kutuların öğeleri buraya taşınır.</summary>
-    public FenceConfig? DefaultFence =>
-        NormalFences.FirstOrDefault(f => f.Id == _layout.DefaultFenceId) ?? NormalFences.FirstOrDefault();
+    /// <summary>Varsayılan kutu/sekme: yeni öğeler buraya gelir, silinen kutuların öğeleri buraya taşınır.</summary>
+    public IFenceBucket? DefaultBucket =>
+        AllNormalBuckets.FirstOrDefault(b => b.Id == _layout.DefaultFenceId) ?? AllNormalBuckets.FirstOrDefault();
 
-    public bool IsDefault(FenceConfig fence) => DefaultFence == fence;
+    public bool IsDefault(IFenceBucket bucket) => DefaultBucket == bucket;
 
     // ================================================================== Başlatma / kapatma
 
@@ -107,7 +111,7 @@ public sealed class FenceManager : IDisposable
         // Pencereler açılmadan önce: çizim modu süreç genelidir.
         RenderOptions.ProcessRenderMode = Settings.HardwareAcceleration ? RenderMode.Default : RenderMode.SoftwareOnly;
 
-        if (!NormalFences.Any())
+        if (!AllNormalBuckets.Any())
         {
             Rect work = SystemParameters.WorkArea;
             var first = new FenceConfig
@@ -117,6 +121,7 @@ public sealed class FenceManager : IDisposable
                 Top = work.Top + 40,
                 Width = 420,
                 Height = 300,
+                PageIndex = CurrentPageIndex,
             };
             _layout.Fences.Add(first);
             _layout.DefaultFenceId = first.Id;
@@ -155,7 +160,7 @@ public sealed class FenceManager : IDisposable
         _desktop.StartWatching();
         _ = _desktop.RefreshAsync();
 
-        _quickHide.SetEnabled(Settings.QuickHideEnabled);
+        StartInteraction(); // Fare kancası (Quick-Hide, çizim) ve Peek kısayolu.
         _ = ApplyDesktopIconsAsync();
 
         CreateTrayIcon();
@@ -191,7 +196,8 @@ public sealed class FenceManager : IDisposable
     public void Dispose()
     {
         MemoryTrimmer.Cancel();
-        _quickHide.Dispose();
+        DisposePages();
+        DisposeInteraction();
         _displayTimer.Stop();
         _tray?.Dispose();
         _tray = null;
@@ -218,6 +224,7 @@ public sealed class FenceManager : IDisposable
         var fence = new FenceConfig
         {
             Title = "Yeni Kutu",
+            PageIndex = near?.Config.PageIndex ?? CurrentPageIndex,
             BackgroundColor = near?.Config.BackgroundColor ?? "#1E1E1E",
             Opacity = near?.Config.Opacity ?? 0.6,
             FontSize = near?.Config.FontSize ?? 12,
@@ -253,7 +260,7 @@ public sealed class FenceManager : IDisposable
     // ================================================================== Klasör Portalı
 
     /// <summary>Klasör seçtirir ve o klasörü canlı gösteren yeni bir portal kutusu açar.</summary>
-    public async void CreateFolderPortal(FenceWindow? near = null)
+    internal async void CreateFolderPortal(FenceWindow? near = null, NativeMethods.RECT? bounds = null)
     {
         string? folder = DialogHost.PickFolder(near, "Klasör Portalı için klasör seçin", DefaultPortalFolder());
         if (folder is null) return;
@@ -265,6 +272,7 @@ public sealed class FenceManager : IDisposable
         var fence = new FenceConfig
         {
             Title = fallbackTitle,
+            PageIndex = near?.Config.PageIndex ?? CurrentPageIndex,
             IsFolderPortal = true,
             PortalPath = folder,
             Width = 420,
@@ -276,6 +284,8 @@ public sealed class FenceManager : IDisposable
         PlaceNear(fence, near);
         _layout.Fences.Add(fence);
         FenceWindow window = Open(fence);
+        if (bounds is NativeMethods.RECT r)
+            window.SetPhysicalBounds(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
         RequestSave();
         Logger.Info($"Klasör portalı oluşturuldu: {folder}");
 
@@ -295,17 +305,17 @@ public sealed class FenceManager : IDisposable
         }
     }
 
-    /// <summary>Portalın kök klasörünü değiştirir (başlık eski klasörün adıysa o da güncellenir).</summary>
+    /// <summary>Etkin portalın (veya portal sekmesinin) kök klasörünü değiştirir.</summary>
     public async void ChangePortalFolder(FenceWindow window)
     {
-        FenceConfig fence = window.Config;
-        if (!fence.IsFolderPortal) return;
+        IFenceBucket bucket = window.ActiveBucket;
+        if (!bucket.IsFolderPortal) return;
 
-        string? folder = DialogHost.PickFolder(window, "Portal için yeni klasör seçin", fence.PortalPath);
+        string? folder = DialogHost.PickFolder(window, "Portal için yeni klasör seçin", bucket.PortalPath);
         if (folder is null) return;
 
-        string? oldPath = fence.PortalPath;
-        fence.PortalPath = folder;
+        string? oldPath = bucket.PortalPath;
+        bucket.PortalPath = folder;
         window.ResetPortal();
         RequestSave();
 
@@ -313,9 +323,10 @@ public sealed class FenceManager : IDisposable
         {
             string oldName = oldPath is null ? string.Empty : await _portalShell.InvokeAsync(() => DesktopService.GetShellDisplayName(oldPath));
             string oldLeaf = oldPath is null ? string.Empty : Path.GetFileName(Path.TrimEndingDirectorySeparator(oldPath));
-            if (fence.Title == oldName || fence.Title == oldLeaf)
+            if (bucket.Title == oldName || bucket.Title == oldLeaf)
             {
-                fence.Title = await _portalShell.InvokeAsync(() => DesktopService.GetShellDisplayName(folder));
+                bucket.Title = await _portalShell.InvokeAsync(() => DesktopService.GetShellDisplayName(folder));
+                window.RefreshTabsUI();
                 window.RefreshTitle();
                 RequestSave();
             }
@@ -325,9 +336,9 @@ public sealed class FenceManager : IDisposable
         }
     }
 
-    /// <summary>Portal penceresi için içerik kaynağı (pencere sahiplenir ve kapanınca Dispose eder).</summary>
-    internal FolderPortalSource CreatePortalSource(FenceConfig fence) =>
-        new(fence.PortalPath!, fence.PortalSort, _portalShell, _icons, Application.Current.Dispatcher);
+    /// <summary>Portal penceresi/sekmesi için içerik kaynağı (pencere sahiplenir ve kapanınca Dispose eder).</summary>
+    internal FolderPortalSource CreatePortalSource(IFenceBucket bucket) =>
+        new(bucket.PortalPath!, bucket.PortalSort, _portalShell, _icons, Application.Current.Dispatcher);
 
     /// <summary>
     /// Portala bırakılan öğeleri portalın geçerli klasörüne kopyalar/taşır ya da kısayol oluşturur
@@ -376,35 +387,35 @@ public sealed class FenceManager : IDisposable
 
     // ================================================================== Sıralama kuralları
 
-    /// <summary>Herhangi bir kutuda en az bir kural var mı?</summary>
-    public bool HasAnyRules => NormalFences.Any(f => f.Rules.Count > 0);
+    /// <summary>Herhangi bir kutu veya sekmede en az bir kural var mı?</summary>
+    public bool HasAnyRules => AllNormalBuckets.Any(b => b.Rules.Count > 0);
 
-    public void SetRules(FenceConfig fence, IReadOnlyList<SortRule> rules)
+    public void SetRules(IFenceBucket bucket, IReadOnlyList<SortRule> rules)
     {
-        if (fence.IsFolderPortal) return;
-        fence.Rules = rules.Where(r => !string.IsNullOrWhiteSpace(r.Value)).Select(r => r.Clone()).ToList();
+        if (bucket.IsFolderPortal) return;
+        bucket.Rules = rules.Where(r => !string.IsNullOrWhiteSpace(r.Value)).Select(r => r.Clone()).ToList();
         RequestSave();
-        Logger.Info($"'{fence.Title}' kuralları güncellendi: {fence.Rules.Count} kural.");
+        Logger.Info($"'{bucket.Title}' kuralları güncellendi: {bucket.Rules.Count} kural.");
     }
 
     /// <summary>
-    /// Tüm masaüstü öğelerine kuralları uygular. Bulunduğu kutunun bir kuralına zaten uyan öğe yerinde kalır;
-    /// diğerleri kuralı uyan ilk kutuya (layout sırasıyla) taşınır. Hiçbir kurala uymayan öğeye dokunulmaz.
+    /// Tüm masaüstü öğelerine kuralları uygular. Bulunduğu kutunun/sekmenin bir kuralına zaten uyan öğe yerinde kalır;
+    /// diğerleri kuralı uyan ilk kutuya/sekmeye (layout sırasıyla) taşınır. Hiçbir kurala uymayan öğeye dokunulmaz.
     /// </summary>
     /// <returns>Taşınan öğe sayısı.</returns>
     public int ApplyRulesNow()
     {
         if (!_hasSnapshot) return 0;
 
-        List<FenceConfig> fences = NormalFences.ToList();
+        List<IFenceBucket> buckets = AllNormalBuckets.ToList();
         int moved = 0;
         foreach (DesktopItem item in _snapshot)
         {
-            FenceConfig? current = fences.FirstOrDefault(f => ContainsPath(f.ItemPaths, item.FullPath));
+            IFenceBucket? current = buckets.FirstOrDefault(b => ContainsPath(b.ItemPaths, item.FullPath));
             if (current is not null && SortRuleEngine.AnyMatches(current, item.FullPath, item.IsFolder))
                 continue;
 
-            FenceConfig? target = SortRuleEngine.FindTarget(fences, item.FullPath, item.IsFolder);
+            IFenceBucket? target = SortRuleEngine.FindTarget(buckets, item.FullPath, item.IsFolder);
             if (target is null || target == current) continue;
 
             current?.ItemPaths.RemoveAll(p => string.Equals(p, item.FullPath, StringComparison.OrdinalIgnoreCase));
@@ -429,29 +440,36 @@ public sealed class FenceManager : IDisposable
         RequestSave();
     }
 
-    /// <summary>Kutuyu siler; içindeki simgeler kaybolmaz, varsayılan kutunun sonuna taşınır.</summary>
+    /// <summary>Kutuyu siler; içindeki (tüm sekmeler dahil) normal simgeler kaybolmaz, varsayılan kutuya taşınır.</summary>
     public void DeleteFence(FenceWindow window)
     {
         FenceConfig doomed = window.Config;
         if (!CanDelete(doomed)) return;
 
-        if (doomed.IsFolderPortal)
+        List<IFenceBucket> doomedNormal = doomed.NormalBuckets.ToList();
+        if (doomedNormal.Count == 0)
         {
-            // Portal yalnızca bir görünümdür: klasöre ve dosyalara dokunulmaz.
+            // Yalnızca portal(lar) içeriyor: klasörlere ve dosyalara asla dokunulmaz.
             _layout.Fences.Remove(doomed);
             window.CloseIntentionally();
             RequestSave();
             return;
         }
 
-        if (IsDefault(doomed))
-            _layout.DefaultFenceId = _layout.Fences.First(f => f != doomed).Id;
-
-        FenceConfig target = DefaultFence!;
-        foreach (string path in doomed.ItemPaths)
+        if (doomedNormal.Any(IsDefault))
         {
-            if (!ContainsPath(target.ItemPaths, path))
-                target.ItemPaths.Add(path);
+            IFenceBucket replacement = AllNormalBuckets.First(b => !doomedNormal.Contains(b));
+            _layout.DefaultFenceId = replacement.Id;
+        }
+
+        IFenceBucket target = DefaultBucket!;
+        foreach (IFenceBucket bucket in doomedNormal)
+        {
+            foreach (string path in bucket.ItemPaths)
+            {
+                if (!ContainsPath(target.ItemPaths, path))
+                    target.ItemPaths.Add(path);
+            }
         }
 
         _layout.Fences.Remove(doomed);
@@ -461,15 +479,19 @@ public sealed class FenceManager : IDisposable
     }
 
     /// <summary>
-    /// Silinebilir mi? Son normal kutu silinemez (masaüstü öğelerinin bir yeri olmalı ve
-    /// uygulamaya erişim kalmalı); portallar her zaman silinebilir.
+    /// Silinebilir mi? Uygulamada en az bir normal kutu/sekme kalmalı (masaüstü öğelerinin bir yeri olmalı);
+    /// yalnızca portallardan oluşan kutular her zaman silinebilir.
     /// </summary>
-    public bool CanDelete(FenceConfig fence) => fence.IsFolderPortal || NormalFences.Count() > 1;
-
-    public void SetDefaultFence(FenceConfig fence)
+    public bool CanDelete(FenceConfig fence)
     {
-        if (fence.IsFolderPortal) return;
-        _layout.DefaultFenceId = fence.Id;
+        int ownNormal = fence.NormalBuckets.Count();
+        return ownNormal == 0 || AllNormalBuckets.Count() > ownNormal;
+    }
+
+    public void SetDefaultFence(IFenceBucket bucket)
+    {
+        if (bucket.IsFolderPortal) return;
+        _layout.DefaultFenceId = bucket.Id;
         RequestSave();
     }
 
@@ -481,8 +503,8 @@ public sealed class FenceManager : IDisposable
         RequestSave();
     }
 
-    /// <summary>Kutudaki simgeleri bir kez sıralar (sonrasında elle yeniden düzenlenebilir).</summary>
-    public void SortFence(FenceConfig fence, SortMode mode)
+    /// <summary>Kutudaki veya sekmedeki simgeleri bir kez sıralar (sonrasında elle yeniden düzenlenebilir).</summary>
+    public void SortFence(IFenceBucket bucket, SortMode mode)
     {
         Comparison<DesktopItem> compare = mode switch
         {
@@ -491,26 +513,28 @@ public sealed class FenceManager : IDisposable
             _ => DesktopService.CompareByName,
         };
 
-        var present = fence.ItemPaths.Where(p => _items.ContainsKey(p)).Select(p => _items[p].Item).ToList();
+        var present = bucket.ItemPaths.Where(p => _items.ContainsKey(p)).Select(p => _items[p].Item).ToList();
         present.Sort(compare);
-        var missing = fence.ItemPaths.Where(p => !_items.ContainsKey(p)); // Bekleyen içe aktarmalar sonda kalır.
+        var missing = bucket.ItemPaths.Where(p => !_items.ContainsKey(p)); // Bekleyen içe aktarmalar sonda kalır.
 
-        fence.ItemPaths = present.Select(i => i.FullPath).Concat(missing).ToList();
+        bucket.ItemPaths = present.Select(i => i.FullPath).Concat(missing).ToList();
         DistributeItems();
         RequestSave();
     }
 
     // ================================================================== Quick-Hide
 
-    /// <summary>Tüm kutuları solarak gizler / geri getirir (boş masaüstüne çift tık).</summary>
+    /// <summary>Geçerli sayfadaki kutuları solarak gizler / geri getirir (boş masaüstüne çift tık).</summary>
     public void ToggleQuickHide()
     {
         if (_shuttingDown) return;
+        EndPeek("Quick-Hide");
         _quickHidden = !_quickHidden;
         foreach (FenceWindow w in _windows.Values)
         {
-            if (_quickHidden) w.FadeOut();
-            else w.FadeIn();
+            if (w.Config.PageIndex != CurrentPageIndex) continue;
+            if (_quickHidden && !w.Config.ExcludeFromQuickHide) w.FadeOut();
+            else w.FadeIn(); // Gizli değilse bir şey yapmaz.
         }
         Logger.Info(_quickHidden ? "Quick-Hide: kutular gizlendi." : "Quick-Hide: kutular gösterildi.");
         UpdateTrayToolTip();
@@ -519,7 +543,7 @@ public sealed class FenceManager : IDisposable
     public void SetQuickHideEnabled(bool enabled)
     {
         Settings.QuickHideEnabled = enabled;
-        _quickHide.SetEnabled(enabled);
+        ConfigureMouse();
         if (!enabled && _quickHidden)
             ToggleQuickHide(); // Kapatılırken gizli kalmasınlar.
         RequestSave();
@@ -584,12 +608,12 @@ public sealed class FenceManager : IDisposable
     public string UserDesktopFolder => _desktop.UserDesktopFolder;
 
     /// <summary>
-    /// Bir kutuya bırakılan yolları işler.
-    /// Masaüstündeki öğeler yalnızca bu kutuya taşınır (dosyaya dokunulmaz); dışarıdan gelenler
-    /// masaüstüne kopyalanır/taşınır ya da kısayolları oluşturulur ve bu kutuda gösterilir.
+    /// Bir kutuya veya sekmeye bırakılan yolları işler.
+    /// Masaüstündeki öğeler yalnızca bu birime taşınır (dosyaya dokunulmaz); dışarıdan gelenler
+    /// masaüstüne kopyalanır/taşınır ya da kısayolları oluşturulur ve bu birimde gösterilir.
     /// </summary>
     /// <param name="anchorPath">Öğeler bu yolun ÖNÜNE yerleşir; null ise sona.</param>
-    public void HandleDrop(FenceConfig target, IReadOnlyList<string> paths, string? anchorPath, ImportMode externalMode)
+    public void HandleDrop(IFenceBucket target, IReadOnlyList<string> paths, string? anchorPath, ImportMode externalMode)
     {
         var onDesktop = paths.Where(_desktop.IsDirectlyOnDesktop).ToList();
         var external = paths.Where(p => !_desktop.IsDirectlyOnDesktop(p)).ToList();
@@ -601,8 +625,8 @@ public sealed class FenceManager : IDisposable
             _ = ImportAsync(external, target, anchorPath, externalMode);
     }
 
-    /// <summary>Yolları tüm kutulardan çıkarıp hedef kutuya, çapa öğesinin önüne yerleştirir.</summary>
-    private void PlaceItems(IReadOnlyList<string> paths, FenceConfig target, string? anchorPath)
+    /// <summary>Yolları tüm kutulardan ve sekmelerden çıkarıp hedef birime, çapa öğesinin önüne yerleştirir.</summary>
+    private void PlaceItems(IReadOnlyList<string> paths, IFenceBucket target, string? anchorPath)
     {
         var moving = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
 
@@ -613,8 +637,8 @@ public sealed class FenceManager : IDisposable
             anchorPath = idx < 0 ? null : target.ItemPaths.Skip(idx + 1).FirstOrDefault(p => !moving.Contains(p));
         }
 
-        foreach (FenceConfig fence in _layout.Fences)
-            fence.ItemPaths.RemoveAll(moving.Contains);
+        foreach (IFenceBucket bucket in AllBuckets)
+            bucket.ItemPaths.RemoveAll(moving.Contains);
 
         int insertAt = anchorPath is null ? -1 : IndexOfPath(target.ItemPaths, anchorPath);
         if (insertAt < 0) insertAt = target.ItemPaths.Count;
@@ -624,7 +648,7 @@ public sealed class FenceManager : IDisposable
         RequestSave();
     }
 
-    private async Task ImportAsync(IReadOnlyList<string> sources, FenceConfig target, string? anchorPath, ImportMode mode)
+    private async Task ImportAsync(IReadOnlyList<string> sources, IFenceBucket target, string? anchorPath, ImportMode mode)
     {
         string desktop = _desktop.UserDesktopFolder;
         if (string.IsNullOrEmpty(desktop)) return;
@@ -697,14 +721,14 @@ public sealed class FenceManager : IDisposable
     {
         Application.Current?.Dispatcher.InvokeAsync(() =>
         {
-            FenceConfig? owner = null;
-            foreach (FenceConfig fence in _layout.Fences)
+            IFenceBucket? owner = null;
+            foreach (IFenceBucket bucket in AllBuckets)
             {
-                int i = IndexOfPath(fence.ItemPaths, e.OldPath);
+                int i = IndexOfPath(bucket.ItemPaths, e.OldPath);
                 if (i >= 0)
                 {
-                    fence.ItemPaths[i] = e.NewPath;
-                    owner ??= fence;
+                    bucket.ItemPaths[i] = e.NewPath;
+                    owner ??= bucket;
                     RequestSave();
                 }
             }
@@ -714,13 +738,13 @@ public sealed class FenceManager : IDisposable
                 _items[e.NewPath] = vm;
 
             // Uzantı değiştiyse (ör. indirme bitti: "rapor.pdf.crdownload" → "rapor.pdf") yeni öğe gibi
-            // kuralları dene; bulunduğu kutunun bir kuralı zaten uyuyorsa yerinde kalır.
+            // kuralları dene; bulunduğu kutunun/sekmenin bir kuralı zaten uyuyorsa yerinde kalır.
             if (owner is not null && !string.Equals(Path.GetExtension(e.OldPath), Path.GetExtension(e.NewPath),
                     StringComparison.OrdinalIgnoreCase))
             {
                 bool isFolder = Directory.Exists(e.NewPath);
                 if (!SortRuleEngine.AnyMatches(owner, e.NewPath, isFolder)
-                    && SortRuleEngine.FindTarget(NormalFences, e.NewPath, isFolder) is FenceConfig target
+                    && SortRuleEngine.FindTarget(AllNormalBuckets, e.NewPath, isFolder) is IFenceBucket target
                     && target != owner)
                 {
                     owner.ItemPaths.RemoveAll(p => string.Equals(p, e.NewPath, StringComparison.OrdinalIgnoreCase));
@@ -773,26 +797,26 @@ public sealed class FenceManager : IDisposable
         bool changed = false;
         var assigned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (FenceConfig fence in _layout.Fences)
+        foreach (IFenceBucket bucket in AllBuckets)
         {
-            int before = fence.ItemPaths.Count;
-            fence.ItemPaths.RemoveAll(p =>
+            int before = bucket.ItemPaths.Count;
+            bucket.ItemPaths.RemoveAll(p =>
                 (!alive.Contains(p) && !_pendingImports.Contains(p)) // Silinmiş
-                || !assigned.Add(p));                                // Başka kutuda zaten var
-            changed |= fence.ItemPaths.Count != before;
+                || !assigned.Add(p));                                // Başka kutuda/sekmede zaten var
+            changed |= bucket.ItemPaths.Count != before;
         }
 
-        FenceConfig? fallback = DefaultFence;
+        IFenceBucket? fallback = DefaultBucket;
         if (fallback is null) return changed;
 
-        // Hiçbir kutuda olmayan (yeni) öğe: kuralı uyan ilk kutuya, yoksa varsayılan kutuya.
+        // Hiçbir kutuda olmayan (yeni) öğe: kuralı uyan ilk kutuya/sekmeye, yoksa varsayılan kutuya.
         // Açıkça bir kutuya bırakılanlar (bekleyen içe aktarmalar) zaten atanmış olduğundan kurallar onları ezmez.
-        List<FenceConfig> normal = NormalFences.ToList();
+        List<IFenceBucket> normal = AllNormalBuckets.ToList();
         foreach (DesktopItem item in _snapshot)
         {
             if (assigned.Add(item.FullPath))
             {
-                FenceConfig target = SortRuleEngine.FindTarget(normal, item.FullPath, item.IsFolder) ?? fallback;
+                IFenceBucket target = SortRuleEngine.FindTarget(normal, item.FullPath, item.IsFolder) ?? fallback;
                 target.ItemPaths.Add(item.FullPath);
                 if (target != fallback)
                     Logger.Info($"Kural: '{item.DisplayName}' → '{target.Title}'.");
@@ -802,23 +826,13 @@ public sealed class FenceManager : IDisposable
         return changed;
     }
 
-    /// <summary>Her kutuya kendi ItemPaths sırasıyla öğelerini verir.</summary>
+    /// <summary>Her kutuya kendi etkin sekmesinin ItemPaths sırasıyla öğelerini verir.</summary>
     private void DistributeItems()
     {
         if (!_hasSnapshot) return;
 
         foreach (FenceWindow window in _windows.Values)
-        {
-            if (window.Config.IsFolderPortal) continue; // Portal içeriğini kendi kaynağından alır.
-
-            var list = new List<DesktopItemViewModel>(window.Config.ItemPaths.Count);
-            foreach (string path in window.Config.ItemPaths)
-            {
-                if (_items.TryGetValue(path, out DesktopItemViewModel? vm))
-                    list.Add(vm);
-            }
-            window.SetItems(list);
-        }
+            RefreshWindowItems(window);
     }
 
     private async Task LoadIconAsync(DesktopItemViewModel vm)
@@ -844,7 +858,10 @@ public sealed class FenceManager : IDisposable
         var window = new FenceWindow(fence, this);
         window.Closed += OnWindowClosed;
         _windows[fence.Id] = window;
+        bool otherPage = fence.PageIndex != CurrentPageIndex;
         window.Show();
+        if (otherPage)
+            window.SetPageHiddenImmediate(true);
         DistributeItems();
         UpdateTrayToolTip();
         return window;
@@ -1121,7 +1138,8 @@ public sealed class FenceManager : IDisposable
         {
             _tray = new TrayIcon("DeskFence");
             _tray.MenuRequested += (_, _) => ShowTrayMenu();
-            _tray.DoubleClick += (_, _) => ToggleQuickHide();
+            _tray.DoubleClick += (_, _) => OnTrayDoubleClick();
+            _tray.Select += (_, keyboard) => OnTraySelect(keyboard);
             UpdateTrayToolTip();
         }
         catch (Exception ex)
@@ -1135,7 +1153,8 @@ public sealed class FenceManager : IDisposable
         if (_tray is null) return;
         string state = _quickHidden ? " (gizli)" : string.Empty;
         string locked = Settings.LockFences ? " · kilitli" : string.Empty;
-        _tray.ToolTip = $"DeskFence — {_windows.Count} kutu{state}{locked}";
+        string page = PageCount > 1 ? $" · {GetPageName(CurrentPageIndex)}" : string.Empty;
+        _tray.ToolTip = $"DeskFence — {_windows.Count} kutu{page}{state}{locked}";
     }
 
     private void ShowTrayMenu()
@@ -1146,8 +1165,10 @@ public sealed class FenceManager : IDisposable
         var menu = new ContextMenu();
         menu.Items.Add(TrayItem("Yeni Kutu Oluştur", () => CreateFence()));
         menu.Items.Add(TrayItem("Yeni Klasör Portalı…", () => CreateFolderPortal()));
+        menu.Items.Add(BuildPagesTraySubmenu());
         menu.Items.Add(new Separator());
         menu.Items.Add(TrayItem(_quickHidden ? "Tümünü Göster" : "Tümünü Gizle", ToggleQuickHide, gesture: "Çift tık"));
+        menu.Items.Add(TrayItem("Peek (pencerelerin üstüne getir)", BeginPeek, gesture: PeekHotKeyText is { Length: > 0 } hk ? $"Tek tık · {hk}" : "Tek tık"));
         menu.Items.Add(TrayItem("Kutuları Kilitle", () => SetLockFences(!Settings.LockFences), isChecked: Settings.LockFences));
         menu.Items.Add(new Separator());
         menu.Items.Add(TrayItem("Ayarlar…", OpenSettings));

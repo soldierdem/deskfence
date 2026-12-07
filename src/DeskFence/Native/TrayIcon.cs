@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using static DeskFence.Native.ShellTrayNativeMethods;
 
@@ -12,6 +12,8 @@ namespace DeskFence.Native;
 internal sealed class TrayIcon : IDisposable
 {
     private const int CallbackMessage = WM_APP + 1;
+    private const int NIN_SELECT = 0x0400;     // WM_USER + 0
+    private const int NIN_KEYSELECT = 0x0401;  // NIN_SELECT | NINF_KEY
     private static readonly uint WM_TASKBARCREATED = NativeMethods.RegisterWindowMessage("TaskbarCreated");
     private const int WM_DPICHANGED = 0x02E0;
 
@@ -46,6 +48,12 @@ internal sealed class TrayIcon : IDisposable
 
     /// <summary>Sol çift tık.</summary>
     public event EventHandler? DoubleClick;
+
+    /// <summary>
+    /// Sol tek tık (NIN_SELECT) veya klavyeyle seçim (NIN_KEYSELECT; argüman true). Çift tıkın ilk tıkı da
+    /// bu olayı üretir; ayırt etmek dinleyicinin işidir (çift tık süresi kadar bekleyip iptal edebilir).
+    /// </summary>
+    public event EventHandler<bool>? Select;
 
     public IntPtr Handle => _window.Handle;
 
@@ -133,6 +141,12 @@ internal sealed class TrayIcon : IDisposable
                     break;
                 case WM_LBUTTONDBLCLK:
                     DoubleClick?.Invoke(this, EventArgs.Empty);
+                    break;
+                case NIN_SELECT:
+                    Select?.Invoke(this, false);
+                    break;
+                case NIN_KEYSELECT:
+                    Select?.Invoke(this, true);
                     break;
             }
             handled = true;

@@ -49,6 +49,46 @@
                 <CheckBox x:Name="HideIconsBox" Content="Windows'un kendi masaüstü simgelerini gizle" Checked="HideIcons_Changed" Unchecked="HideIcons_Changed" />
                 <CheckBox x:Name="RestoreIconsBox" Content="Çıkışta Windows simgelerini geri göster" Margin="24,5,0,2" Checked="RestoreIcons_Changed" Unchecked="RestoreIcons_Changed" />
 
+                <TextBlock Style="{StaticResource Note}" Text="Bir kutunun her zaman görünür kalması için: kutunun sağ tık menüsü → Hızlı Gizlemeden Hariç Tut." />
+
+                <!-- Masaüstü davranışları -->
+                <TextBlock Text="Peek ve kutu çizme" Style="{StaticResource Section}" />
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
+                    <TextBlock Text="Peek kısayolu" VerticalAlignment="Center" Width="120" />
+                    <TextBox x:Name="PeekHotKeyBox" Width="170" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                             VerticalContentAlignment="Center" Padding="4,2"
+                             AutomationProperties.Name="Peek kısayolu"
+                             ToolTip="Kutuya tıklayıp yeni tuş birleşimine basın (en az bir Ctrl/Alt/Shift/Win)"
+                             PreviewKeyDown="PeekHotKeyBox_PreviewKeyDown"
+                             GotKeyboardFocus="PeekHotKeyBox_GotKeyboardFocus"
+                             LostKeyboardFocus="PeekHotKeyBox_LostKeyboardFocus" />
+                    <Button Content="Varsayılan" Margin="8,0,0,0" MinWidth="0" Click="PeekHotKeyDefault_Click" />
+                    <Button Content="Kaldır" Margin="6,0,0,0" MinWidth="0" Click="PeekHotKeyClear_Click" />
+                </StackPanel>
+                <TextBlock x:Name="PeekStatus" Style="{StaticResource Note}" Margin="120,2,0,4" />
+                <TextBlock Style="{StaticResource Note}" Margin="0,0,0,6"
+                           Text="Peek tüm kutuları açık pencerelerin üstüne getirir. Tepsi simgesine tek tıklamak da açar. Esc, kısayola yeniden basmak, bir simgeyi açmak veya başka bir pencereye tıklamak kapatır." />
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
+                    <TextBlock Text="Kutu çizme" VerticalAlignment="Center" Width="120" />
+                    <ComboBox x:Name="DragCreateBox" Width="220" SelectionChanged="DragCreate_SelectionChanged"
+                              AutomationProperties.Name="Kutu çizme">
+                        <ComboBoxItem Content="Kapalı" Tag="Off" />
+                        <ComboBoxItem Content="Sağ tık ile sürükle" Tag="RightDrag" />
+                        <ComboBoxItem Content="Alt + sol tık ile sürükle" Tag="AltLeftDrag" />
+                    </ComboBox>
+                </StackPanel>
+                <TextBlock Style="{StaticResource Note}" Margin="120,2,0,4"
+                           Text="Boş masaüstünde en az 50×50 bir alan çizip bırakın: yeni kutu veya klasör portalı. Sürüklemeden yapılan normal sağ tık Windows menüsünü açmaya devam eder." />
+
+                <!-- Masaüstü Sayfaları -->
+                <TextBlock Text="Masaüstü sayfaları" Style="{StaticResource Section}" />
+                <CheckBox x:Name="PageSwitchBox" Content="Kısayol ve fare tekerleği ile sayfalar arası geçiş (Alt+Sol/Sağ, Alt+Tekerlek)" Checked="PageSwitch_Changed" Unchecked="PageSwitch_Changed" />
+                <TextBlock Style="{StaticResource Note}" Text="Birden fazla sayfa varken masaüstünde Alt + Sol/Sağ Ok veya Alt + Fare Tekerleği ile sayfalar arası kayarak geçiş yapabilirsiniz. Yeni sayfa eklemek için tepsi menüsü → Sayfalar veya kutunun sağ tık menüsü → Sayfaya Taşı." />
+                <StackPanel Orientation="Horizontal" Margin="24,4,0,2">
+                    <TextBlock x:Name="PagesSummaryText" VerticalAlignment="Center" Foreground="#444" />
+                    <Button Content="Yeni sayfa ekle" Margin="12,0,0,0" Click="AddPage_Click" />
+                </StackPanel>
+
                 <!-- Kutular -->
                 <TextBlock Text="Kutular" Style="{StaticResource Section}" />
                 <CheckBox x:Name="LockBox" Content="Kutuları kilitle (taşıma ve boyutlandırma kapalı)" Checked="Lock_Changed" Unchecked="Lock_Changed" />
@@ -77,6 +117,25 @@
                 </StackPanel>
                 <TextBlock x:Name="TransparencyNote" Style="{StaticResource Note}" Margin="120,2,0,4"
                            Text="Windows'ta 'Saydamlık efektleri' kapalı olduğu için saydam koyu kullanılıyor." />
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,2">
+                    <TextBlock Text="Görünürlük" VerticalAlignment="Center" Width="120" />
+                    <ComboBox x:Name="VisibilityBox" Width="220" SelectionChanged="Visibility_SelectionChanged"
+                              AutomationProperties.Name="Görünürlük">
+                        <ComboBoxItem Content="Normal" Tag="Normal" />
+                        <ComboBoxItem Content="Üzerine gelince göster" Tag="HoverReveal" />
+                        <ComboBoxItem Content="Bukalemun (soluk)" Tag="Chameleon" />
+                    </ComboBox>
+                </StackPanel>
+                <TextBlock Style="{StaticResource Note}" Margin="120,2,0,4"
+                           Text="Üzerine gelince göster: fare dışarıdayken yalnızca simgeler kalır. Bukalemun: fare dışarıdayken tüm kutu soluklaşır. Kutu menüsü → Görünüm → Görünürlük ile kutu başına değiştirilebilir." />
+                <StackPanel Orientation="Horizontal" Margin="24,4,0,2">
+                    <TextBlock Text="Bukalemun saydamlığı" VerticalAlignment="Center" Width="140" />
+                    <Slider x:Name="ChameleonSlider" Width="160" Minimum="10" Maximum="60" TickFrequency="5"
+                            IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                            AutomationProperties.Name="Bukalemun saydamlığı"
+                            ValueChanged="ChameleonSlider_ValueChanged" />
+                    <TextBlock x:Name="ChameleonValueText" Width="50" Margin="8,0,0,0" VerticalAlignment="Center" />
+                </StackPanel>
                 <CheckBox x:Name="ReduceBlurBox" Content="Sürüklerken bulanıklığı azalt (daha akıcı)" Checked="ReduceBlur_Changed" Unchecked="ReduceBlur_Changed" />
                 <CheckBox x:Name="HardwareBox" Content="Çizimde GPU kullan (donanım hızlandırma)" Checked="Hardware_Changed" Unchecked="Hardware_Changed" />
                 <TextBlock x:Name="HardwareNote" Style="{StaticResource Note}" />

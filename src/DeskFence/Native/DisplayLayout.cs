@@ -66,5 +66,14 @@ internal static class DisplayLayout
         return (parts.Length == 1 ? "1 monitör: " : $"{parts.Length} monitör: ") + string.Join(", ", items);
     }
 
+    /// <summary>Dikdörtgenin en çok örtüştüğü monitörün ölçeği (DPI / 96).</summary>
+    public static double ScaleAt(NativeMethods.RECT r)
+    {
+        IntPtr monitor = MonitorFromRect(ref r, MONITOR_DEFAULTTONEAREST);
+        if (monitor != IntPtr.Zero && GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, out uint x, out _) == 0 && x > 0)
+            return x / 96.0;
+        return 1.0;
+    }
+
     private static string Sign(int v) => v < 0 ? v.ToString() : "+" + v;
 }

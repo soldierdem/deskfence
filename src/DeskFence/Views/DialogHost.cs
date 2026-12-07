@@ -55,4 +55,71 @@ internal static class DialogHost
 
         return Run(near, host => dialog.ShowDialog(host) == true ? dialog.FolderName : null);
     }
+
+    /// <summary>Tek satırlık metin girişi diyalogu (ör. sayfa adı); vazgeçilirse null.</summary>
+    public static string? PromptText(Window? near, string title, string prompt, string initialText)
+    {
+        return Run(near, host =>
+        {
+            var win = new Window
+            {
+                Title = title,
+                Width = 340,
+                SizeToContent = SizeToContent.Height,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                Owner = host,
+                ShowInTaskbar = false,
+                FontFamily = new System.Windows.Media.FontFamily("Segoe UI Variable Text, Segoe UI"),
+                FontSize = 13,
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFA, 0xFA, 0xFA)),
+            };
+
+            var input = new System.Windows.Controls.TextBox
+            {
+                Text = initialText,
+                MaxLength = 60,
+                Padding = new Thickness(6, 4, 6, 4),
+                Margin = new Thickness(0, 6, 0, 14),
+            };
+            var ok = new System.Windows.Controls.Button
+            {
+                Content = "Tamam",
+                IsDefault = true,
+                MinWidth = 80,
+                Padding = new Thickness(12, 4, 12, 4),
+            };
+            var cancel = new System.Windows.Controls.Button
+            {
+                Content = "Vazgeç",
+                IsCancel = true,
+                MinWidth = 80,
+                Padding = new Thickness(12, 4, 12, 4),
+                Margin = new Thickness(8, 0, 0, 0),
+            };
+            ok.Click += (_, _) => win.DialogResult = true;
+
+            var buttons = new System.Windows.Controls.StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+            };
+            buttons.Children.Add(ok);
+            buttons.Children.Add(cancel);
+
+            var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(16) };
+            panel.Children.Add(new System.Windows.Controls.TextBlock { Text = prompt });
+            panel.Children.Add(input);
+            panel.Children.Add(buttons);
+            win.Content = panel;
+
+            win.Loaded += (_, _) =>
+            {
+                input.Focus();
+                input.SelectAll();
+            };
+
+            return win.ShowDialog() == true ? input.Text.Trim() : null;
+        });
+    }
 }

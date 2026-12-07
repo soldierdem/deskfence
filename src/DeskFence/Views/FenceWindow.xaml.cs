@@ -26,6 +26,7 @@ public partial class FenceWindow : Window
     /// <summary>Katlı kutunun yüksekliği = başlık çubuğu.</summary>
     private const double RolledHeight = 32;
     private const double OpenMinHeight = 72;
+    private double EffectiveOpenMinHeight => Config.IsTabbed ? 98 : OpenMinHeight;
     private static readonly Duration RollDuration = TimeSpan.FromMilliseconds(180);
     private static readonly Duration FadeDuration = TimeSpan.FromMilliseconds(200);
     private const double AutoScrollMargin = 24;
@@ -71,6 +72,13 @@ public partial class FenceWindow : Window
     // Quick-Hide
     private bool _fadedOut;
 
+    // Görünürlük modları (Fareyle belirme / Bukalemun)
+    private static readonly Duration RevealDuration = TimeSpan.FromMilliseconds(150);
+    private static readonly Duration ConcealDuration = TimeSpan.FromMilliseconds(260);
+    private readonly DispatcherTimer _concealTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private bool _concealed;
+    private SolidColorBrush? _tintBrush;
+
     // Yapışma: taşıma/boyutlandırma boyunca hedefler
     private SnapContext? _snapContext;
 
@@ -100,8 +108,8 @@ public partial class FenceWindow : Window
         Left = config.Left;
         Top = config.Top;
         Width = Math.Max(MinWidth, config.Width);
-        Height = Math.Max(MinHeight, config.Height);
-        TitleText.Text = config.Title;
+        Height = Math.Max(EffectiveOpenMinHeight, config.Height);
+        TitleText.Text = ActiveBucket.Title;
 
         // Win11'de kenarlığı ve köşe yuvarlamayı DWM çizer; WPF kenarlığı çift çizgi olmasın.
         if (WindowEffects.IsWindows11)
@@ -109,10 +117,15 @@ public partial class FenceWindow : Window
 
         _peekOpenTimer.Tick += PeekOpenTimer_Tick;
         _peekCloseTimer.Tick += PeekCloseTimer_Tick;
+        _concealTimer.Tick += ConcealTimer_Tick;
         if (config.IsRolledUp)
         {
             MinHeight = RolledHeight;
             Height = RolledHeight; // Config.Height açık yüksekliği saklamaya devam eder.
+        }
+        else
+        {
+            MinHeight = EffectiveOpenMinHeight;
         }
 
         BuildColorMenu();
@@ -126,17 +139,21 @@ public partial class FenceWindow : Window
             Toast.Visibility = Visibility.Collapsed;
         };
 
-        if (config.IsFolderPortal)
+        if (ActiveBucket.IsFolderPortal)
             AttachPortal();
         ApplyLockVisuals();
+        RefreshTabsUI();
         UpdateTitleChrome();
         UpdateEmptyHint();
     }
 
-    /// <summary>Kutu bir Klasör Portalı mı?</summary>
+    /// <summary>Etkin sekme (veya tek sekmeli kutu) bir Klasör Portalı mı?</summary>
     public bool IsPortal => _portal is not null;
 
     public FenceConfig Config { get; }
+
+    /// <summary>Bu kutuda şu anda görüntülenen etkin içerik birimi (tek sekmelide Config, sekmelide etkin sekme).</summary>
+    public IFenceBucket ActiveBucket => Config.ActiveBucket;
 
     /// <summary>Bu kutuda gösterilen masaüstü öğeleri (Config.ItemPaths sırasıyla).</summary>
     public ObservableCollection<DesktopItemViewModel> Items { get; } = new();
@@ -190,6 +207,7 @@ public partial class FenceWindow : Window
         ApplyBackdrop();
         UpdateRoundRegion();
         ApplyResizeBorders();
+        Dispatcher.InvokeAsync(ApplyVisibilityMode, DispatcherPriority.Loaded);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -205,6 +223,7 @@ public partial class FenceWindow : Window
     {
         DetachPortal();
         _toastTimer.Stop();
+        _concealTimer.Stop();
         _pin?.Dispose();
         _pin = null;
         base.OnClosed(e);
@@ -234,7 +253,7 @@ public partial class FenceWindow : Window
 
     public void EnsureVisibleOnDesktop()
     {
-        if (!_fadedOut) // Quick-Hide ile gizlenmişse Win+D vb. geri getirmesin.
+        if (!_fadedOut && !_pageHidden) // Quick-Hide veya başka sayfada gizliyse Win+D vb. geri getirmesin.
             _pin?.EnsureVisibleOnDesktop();
     }
 
@@ -255,8 +274,12 @@ public partial class FenceWindow : Window
 
         Color c = TintColor;
         var acrylicTint = Color.FromArgb(ToAlpha(Config.Opacity), c.R, c.G, c.B);
-        if (!WindowEffects.SetBackdrop(Handle, mode, acrylicTint))
+
+        // Kutu gizlenmiş/soluklaşmışken (görünürlük modları) bulanıklık duvar kağıdını örtmesin.
+        BackdropMode applied = _concealed ? BackdropMode.Transparent : mode;
+        if (!WindowEffects.SetBackdrop(Handle, applied, acrylicTint))
             mode = BackdropMode.Transparent; // API yoksa koyu saydam fallback.
+        WindowEffects.SetBorderVisible(Handle, !_concealed, FrameBorderColor);
 
         ApplyTint(mode);
     }
@@ -290,9 +313,12 @@ public partial class FenceWindow : Window
         };
 
         Color c = TintColor;
-        var brush = new SolidColorBrush(Color.FromArgb(ToAlpha(opacity), c.R, c.G, c.B));
-        brush.Freeze();
-        RootBorder.Background = brush;
+        // Dondurulmaz: "Fareyle belirme" modunda opaklığı canlandırılır.
+        _tintBrush = new SolidColorBrush(Color.FromArgb(ToAlpha(opacity), c.R, c.G, c.B))
+        {
+            Opacity = _concealed && EffectiveVisibilityMode == FenceVisibilityMode.HoverReveal ? 0 : 1,
+        };
+        RootBorder.Background = _tintBrush;
     }
 
     /// <summary>Etiket yazı boyutunu ve ona bağlı simge genişliği/satır yüksekliğini uygular.</summary>
@@ -343,13 +369,13 @@ public partial class FenceWindow : Window
             DragMove(); // Kilitliyken taşınmaz (çift tıkla katlama yine çalışır).
     }
 
-    /// <summary>Başlığı satır içinde düzenlemeye başlar (Enter: kaydet, Esc: vazgeç).</summary>
+    /// <summary>Başlığı (veya etkin sekme adını) satır içinde düzenlemeye başlar (Enter: kaydet, Esc: vazgeç).</summary>
     public void BeginRename()
     {
         if (_renaming) return;
         _renaming = true;
 
-        TitleEditor.Text = Config.Title;
+        TitleEditor.Text = ActiveBucket.Title;
         TitleText.Visibility = Visibility.Hidden;
         TitleEditor.Visibility = Visibility.Visible;
 
@@ -383,7 +409,7 @@ public partial class FenceWindow : Window
         _renaming = false;
 
         if (commit)
-            _manager.RenameFence(Config, TitleEditor.Text);
+            _manager.RenameBucket(this, ActiveBucket, TitleEditor.Text);
 
         TitleEditor.Visibility = Visibility.Collapsed;
         UpdateTitleChrome();
@@ -455,6 +481,7 @@ public partial class FenceWindow : Window
             return;
         }
         ShellLauncher.Open(items.Select(i => i.FullPath).ToList());
+        _manager.EndPeek("simge açıldı");
     }
 
     private void ItemsList_KeyDown(object sender, KeyEventArgs e)
@@ -510,12 +537,41 @@ public partial class FenceWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
-        if (_portal is null || e.Handled || Keyboard.FocusedElement is TextBox) return;
+        if (e.Key == Key.Escape && !e.Handled && _manager.IsPeekActive && Keyboard.FocusedElement is not TextBox)
+        {
+            _manager.EndPeek("Esc");
+            e.Handled = true;
+            return;
+        }
+        if (e.Handled || Keyboard.FocusedElement is TextBox) return;
 
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         ModifierKeys mods = Keyboard.Modifiers;
-        if ((key == Key.Back && mods == ModifierKeys.None) || (key == Key.Left && mods == ModifierKeys.Alt)
-            || key == Key.BrowserBack)
+
+        if (key == Key.Left && mods == ModifierKeys.Alt)
+        {
+            if (_portal?.CanGoBack == true)
+                _portal.GoBack();
+            else if (_manager.Settings.PageSwitchEnabled && _manager.PageCount > 1)
+                _manager.SwitchPageRelative(-1);
+            else
+                return;
+            e.Handled = true;
+            return;
+        }
+        if (key == Key.Right && mods == ModifierKeys.Alt)
+        {
+            if (_manager.Settings.PageSwitchEnabled && _manager.PageCount > 1)
+            {
+                _manager.SwitchPageRelative(1);
+                e.Handled = true;
+            }
+            return;
+        }
+
+        if (_portal is null) return;
+
+        if ((key == Key.Back && mods == ModifierKeys.None) || key == Key.BrowserBack)
         {
             _portal.GoBack();
             e.Handled = true;
@@ -634,6 +690,7 @@ public partial class FenceWindow : Window
 
     private void Root_DragOver(object sender, DragEventArgs e)
     {
+        Reveal(); // Masaüstünden sürüklerken gizli kutu görünür olsun.
         e.Handled = true;
 
         if (!TryGetDroppedPaths(e.Data, out string[] paths))
@@ -659,6 +716,7 @@ public partial class FenceWindow : Window
 
     private void Root_DragLeave(object sender, DragEventArgs e)
     {
+        ScheduleConceal();
         // DragLeave alt öğeler arasında gezinirken de gelir; yalnızca kutudan gerçekten çıkınca temizle.
         Point p = e.GetPosition(RootBorder);
         if (p.X < 0 || p.Y < 0 || p.X >= RootBorder.ActualWidth || p.Y >= RootBorder.ActualHeight)
@@ -687,7 +745,7 @@ public partial class FenceWindow : Window
         if (_portal is not null)
             _manager.HandlePortalDrop(_portal.CurrentPath, paths, mode);
         else
-            _manager.HandleDrop(Config, paths, anchor?.FullPath, mode);
+            _manager.HandleDrop(ActiveBucket, paths, anchor?.FullPath, mode);
 
         // Taşımayı biz yaptık (ya da yalnızca kutu ataması değişti): kaynağa "Move" dönersek
         // Explorer kaynağı silmeye çalışabilir. Bu yüzden taşımada None, diğerlerinde gerçek etki döner.
@@ -884,7 +942,7 @@ public partial class FenceWindow : Window
         {
             Config.IsRolledUp = false;
             _peeking = false;
-            AnimateHeight(Config.Height, () => MinHeight = OpenMinHeight);
+            AnimateHeight(Config.Height, () => MinHeight = EffectiveOpenMinHeight);
         }
         else
         {
@@ -916,6 +974,7 @@ public partial class FenceWindow : Window
     {
         base.OnMouseEnter(e);
         _peekCloseTimer.Stop();
+        Reveal();
     }
 
     protected override void OnMouseLeave(MouseEventArgs e)
@@ -923,6 +982,7 @@ public partial class FenceWindow : Window
         base.OnMouseLeave(e);
         if (_peeking)
             _peekCloseTimer.Start();
+        ScheduleConceal();
     }
 
     private void PeekOpenTimer_Tick(object? sender, EventArgs e)
@@ -1060,7 +1120,7 @@ public partial class FenceWindow : Window
     /// <summary>Konum/boyutu Config'e yazar (Windows'un ya da bizim taşımamızdan sonra).</summary>
     public void SyncConfigFromWindow()
     {
-        if (HasAnimatedProperties || !IsLoaded) return; // Katlama animasyonu ortasında ara değer yazma.
+        if (HasAnimatedProperties || _pageAnimating || !IsLoaded) return; // Animasyon ortasında ara değer yazma.
         Config.Left = Left;
         Config.Top = Top;
         Config.Width = ActualWidth;
@@ -1074,7 +1134,7 @@ public partial class FenceWindow : Window
         Config.Left = left;
         Config.Top = top;
         Config.Width = Math.Max(MinWidth, width);
-        Config.Height = Math.Max(OpenMinHeight, height);
+        Config.Height = Math.Max(EffectiveOpenMinHeight, height);
 
         Left = left;
         Top = top;
@@ -1157,6 +1217,7 @@ public partial class FenceWindow : Window
     {
         if (!_fadedOut) return;
         _fadedOut = false;
+        if (_pageHidden) return;
         if (_pin is not null) _pin.HideAllowed = false;
 
         Opacity = 1;
@@ -1164,6 +1225,161 @@ public partial class FenceWindow : Window
         BeginAnimation(OpacityProperty, animation); // İlk karede görünmez başlasın, sonra göster.
         if (!IsVisible)
             Show();
+    }
+
+    // ================================================================ Peek (pencerelerin üstüne çıkma)
+
+    /// <summary>
+    /// Kutuyu geçici olarak tüm pencerelerin üstüne getirir (Quick-Hide ile gizliyse de gösterir).
+    /// Görünürlük modları Peek boyunca devre dışıdır: kutu tam görünür.
+    /// </summary>
+    public void EnterPeek()
+    {
+        if (_pin is null) return;
+        _pin.Raise();
+        _concealTimer.Stop();
+        Reveal(animate: false);
+
+        if (_fadedOut)
+        {
+            FadeIn(); // 0 → 1 solarak görünür olur.
+        }
+        else
+        {
+            var animation = new DoubleAnimation(0, 1, FadeDuration) { FillBehavior = FillBehavior.Stop };
+            Opacity = 1;
+            BeginAnimation(OpacityProperty, animation);
+        }
+    }
+
+    /// <summary>Peek bitti: masaüstü katmanına (en alta) döner; Quick-Hide hâlâ açıksa yeniden gizlenir.</summary>
+    public void ExitPeek(bool hideAgain)
+    {
+        _pin?.Lower();
+        if (hideAgain)
+            FadeOut();
+        else
+            ScheduleConceal();
+    }
+
+    // ================================================================ Görünürlük modları
+
+    /// <summary>Kutunun kendi modu, yoksa Ayarlar'daki varsayılan.</summary>
+    public FenceVisibilityMode EffectiveVisibilityMode => Config.VisibilityMode ?? _manager.Settings.DefaultVisibilityMode;
+
+    /// <summary>Mod veya ayar değişti: önce tam görünür hâle dön, fare dışarıdaysa yeni moda göre gizlen.</summary>
+    public void ApplyVisibilityMode()
+    {
+        if (Handle == IntPtr.Zero) return;
+        _concealTimer.Stop();
+        if (_concealed)
+        {
+            // Önceki modun kalıntılarını temizle (ör. Bukalemun → Fareyle belirme).
+            _concealed = false;
+            RootBorder.BeginAnimation(OpacityProperty, null);
+            RootBorder.Opacity = 1;
+            TitleBar.BeginAnimation(OpacityProperty, null);
+            TitleBar.Opacity = 1;
+            TabStripBar.BeginAnimation(OpacityProperty, null);
+            TabStripBar.Opacity = 1;
+            ApplyBackdrop();
+        }
+        if (EffectiveVisibilityMode != FenceVisibilityMode.Normal && !IsCursorInsideWindow())
+            Conceal(animate: false);
+    }
+
+    private void ScheduleConceal()
+    {
+        if (EffectiveVisibilityMode == FenceVisibilityMode.Normal || _concealed) return;
+        _concealTimer.Stop();
+        _concealTimer.Start(); // ~200 ms: kutunun kenarında gezinen fare titreşim yaratmasın.
+    }
+
+    private void ConcealTimer_Tick(object? sender, EventArgs e)
+    {
+        if (EffectiveVisibilityMode == FenceVisibilityMode.Normal || _concealed)
+        {
+            _concealTimer.Stop();
+            return;
+        }
+
+        // Fare hâlâ üstündeyse, menü açıksa, ad düzenleniyorsa, sürükleme veya Peek sürüyorsa bekle.
+        bool menuOpen = RootBorder.ContextMenu?.IsOpen == true || _itemMenuOpen;
+        if (IsCursorInsideWindow() || menuOpen || _renaming || _renamingItem is not null || _dragSourceActive
+            || _inSizeMove || _insertion is not null || _manager.IsPeekActive)
+            return;
+
+        _concealTimer.Stop();
+        Conceal(animate: true);
+    }
+
+    /// <summary>Fare dışarıda: moda göre arka planı/başlığı kaybeder veya kutuyu soluklaştırır.</summary>
+    private void Conceal(bool animate)
+    {
+        FenceVisibilityMode mode = EffectiveVisibilityMode;
+        if (mode == FenceVisibilityMode.Normal || _concealed || _manager.IsPeekActive) return;
+        _concealed = true;
+
+        Duration d = animate ? ConcealDuration : new Duration(TimeSpan.Zero);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+
+        if (mode == FenceVisibilityMode.HoverReveal)
+        {
+            Animate(TitleBar, OpacityProperty, 0, d, ease);
+            Animate(TabStripBar, OpacityProperty, 0, d, ease);
+            if (_tintBrush is not null) Animate(_tintBrush, Brush.OpacityProperty, 0, d, ease);
+        }
+        else
+        {
+            Animate(RootBorder, OpacityProperty, Math.Clamp(_manager.Settings.ChameleonOpacity, 0.1, 0.6), d, ease);
+        }
+
+        // Bulanıklık ve DWM çerçevesi animasyon bitince kalkar (ani bir "pat" görüntüsü olmasın).
+        if (animate)
+        {
+            var t = new DispatcherTimer { Interval = ConcealDuration.TimeSpan };
+            t.Tick += (_, _) =>
+            {
+                t.Stop();
+                if (_concealed) ApplyBackdrop();
+            };
+            t.Start();
+        }
+        else
+        {
+            ApplyBackdrop();
+        }
+    }
+
+    /// <summary>Fare girdi (veya Peek / sürükle-bırak): kutu ~150 ms'de tam görünür olur.</summary>
+    private void Reveal(bool animate = true)
+    {
+        _concealTimer.Stop();
+        if (!_concealed) return;
+        _concealed = false;
+        ApplyBackdrop(); // Bulanıklık ve çerçeve hemen geri gelsin, içerik üstüne belirsin.
+
+        Duration d = animate ? RevealDuration : new Duration(TimeSpan.Zero);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        Animate(TitleBar, OpacityProperty, 1, d, ease);
+        Animate(TabStripBar, OpacityProperty, 1, d, ease);
+        Animate(RootBorder, OpacityProperty, 1, d, ease);
+        if (_tintBrush is not null) Animate(_tintBrush, Brush.OpacityProperty, 1, d, ease);
+    }
+
+    /// <summary>Değeri yumuşakça değiştirir; animasyon bitince taban değer kalır (saat çalışmaya devam etmez).</summary>
+    private static void Animate(IAnimatable target, DependencyProperty property, double to, Duration duration, IEasingFunction ease)
+    {
+        if (duration.TimeSpan <= TimeSpan.Zero)
+        {
+            target.BeginAnimation(property, null);
+            ((DependencyObject)target).SetValue(property, to);
+            return;
+        }
+        var animation = new DoubleAnimation(to, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        animation.Completed += (_, _) => ((DependencyObject)target).SetValue(property, to);
+        target.BeginAnimation(property, animation, HandoffBehavior.SnapshotAndReplace);
+        ((DependencyObject)target).SetValue(property, to);
     }
 
     // ================================================================ Bağlam menüsü
@@ -1378,7 +1594,7 @@ public partial class FenceWindow : Window
 
     private void AttachPortal()
     {
-        _portal = _manager.CreatePortalSource(Config);
+        _portal = _manager.CreatePortalSource(ActiveBucket);
         _portal.Changed += Portal_Changed;
         _portal.Navigated += Portal_Navigated;
         _portal.Start();
@@ -1399,7 +1615,7 @@ public partial class FenceWindow : Window
         EndItemRename(commit: false, refocus: false);
         DetachPortal();
         Items.Clear();
-        if (Config.IsFolderPortal)
+        if (ActiveBucket.IsFolderPortal)
             AttachPortal();
         UpdateTitleChrome();
         UpdateEmptyHint();
@@ -1447,12 +1663,14 @@ public partial class FenceWindow : Window
         BackButton.Visibility = canGoBack ? Visibility.Visible : Visibility.Collapsed;
         PortalGlyph.Visibility = portal && !canGoBack ? Visibility.Visible : Visibility.Collapsed;
         bool locked = _manager.Settings.LockFences;
-        double side = portal || locked ? 34 : 12;
+        double leftMargin = portal ? 34 : 12;
+        double rightMargin = locked ? 50 : 32;
+        double side = Math.Max(leftMargin, rightMargin);
         TitleText.Margin = new Thickness(side, 0, side, 0);
 
         if (!_renaming)
         {
-            string text = Config.Title;
+            string text = ActiveBucket.Title;
             if (canGoBack)
             {
                 string[] parts = _portal!.RelativePath.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
@@ -1508,28 +1726,39 @@ public partial class FenceWindow : Window
             item.IsChecked = ParseTag(item.Tag) is double size && Math.Abs(size - Config.FontSize) < 0.1;
 
         RollUpItem.IsChecked = Config.IsRolledUp;
+        ExcludeQuickHideItem.IsChecked = Config.ExcludeFromQuickHide;
+        string currentVis = Config.VisibilityMode?.ToString() ?? string.Empty;
+        VisDefaultItem.Header = $"Varsayılan ({VisibilityModeName(_manager.Settings.DefaultVisibilityMode)})";
+        foreach (MenuItem item in VisibilityMenu.Items.OfType<MenuItem>())
+            item.IsChecked = (item.Tag as string ?? string.Empty) == currentVis;
+        PeekMenuItem.InputGestureText = _manager.PeekHotKeyText;
         LockItem.IsChecked = _manager.Settings.LockFences;
         SnapItem.IsChecked = _manager.Settings.SnapEnabled;
         QuickHideItem.IsChecked = _manager.Settings.QuickHideEnabled;
         HideIconsItem.IsChecked = _manager.Settings.HideDesktopIcons;
         RestoreIconsItem.IsChecked = _manager.Settings.RestoreDesktopIconsOnExit;
 
-        bool portal = Config.IsFolderPortal;
+        bool portal = ActiveBucket.IsFolderPortal;
         Visibility normalOnly = portal ? Visibility.Collapsed : Visibility.Visible;
         Visibility portalOnly = portal ? Visibility.Visible : Visibility.Collapsed;
         RulesItem.Visibility = ApplyRulesItem.Visibility = DefaultItem.Visibility = normalOnly;
         PortalOpenItem.Visibility = PortalRefreshItem.Visibility = PortalChangeItem.Visibility = portalOnly;
-        RulesItem.Header = Config.Rules.Count > 0 ? $"Sıralama Kuralları… ({Config.Rules.Count})" : "Sıralama Kuralları…";
-        DeleteItem.Header = portal ? "Portalı Kaldır (klasöre dokunulmaz)" : "Kutuyu Sil";
+        RulesItem.Header = ActiveBucket.Rules.Count > 0 ? $"Sıralama Kuralları… ({ActiveBucket.Rules.Count})" : "Sıralama Kuralları…";
+        RenameItem.Header = Config.IsTabbed ? "Sekmeyi Yeniden Adlandır" : "Yeniden Adlandır";
+        DeleteItem.Header = Config.IsTabbed
+            ? "Tüm Kutuyu Sil"
+            : portal ? "Portalı Kaldır (klasöre dokunulmaz)" : "Kutuyu Sil";
+
+        PopulateMoveToPageMenu();
 
         // Portalda sıralama kalıcı bir ayardır (işaretli gösterilir); normal kutuda tek seferlik bir işlemdir.
         foreach (MenuItem item in SortMenu.Items.OfType<MenuItem>())
         {
             item.IsCheckable = portal;
-            item.IsChecked = portal && item.Tag is string tag && tag == Config.PortalSort.ToString();
+            item.IsChecked = portal && item.Tag is string tag && tag == ActiveBucket.PortalSort.ToString();
         }
 
-        bool isDefault = _manager.IsDefault(Config);
+        bool isDefault = _manager.IsDefault(ActiveBucket);
         DefaultItem.IsChecked = isDefault;
         DefaultItem.IsEnabled = !isDefault;
         DeleteItem.IsEnabled = _manager.CanDelete(Config);
@@ -1550,14 +1779,15 @@ public partial class FenceWindow : Window
 
     private void EditRules()
     {
+        IFenceBucket bucket = ActiveBucket;
         RulesWindow? dialog = DialogHost.Run(this, host =>
         {
-            var window = new RulesWindow(Config.Title, Config.Rules) { Owner = host };
+            var window = new RulesWindow(bucket.Title, bucket.Rules) { Owner = host };
             return window.ShowDialog() == true ? window : null;
         });
         if (dialog is null) return;
 
-        _manager.SetRules(Config, dialog.Rules);
+        _manager.SetRules(bucket, dialog.Rules);
         if (dialog.ApplyNow)
             ApplyRulesAndReport();
         else
@@ -1625,13 +1855,13 @@ public partial class FenceWindow : Window
 
         if (_portal is not null)
         {
-            Config.PortalSort = mode;
+            ActiveBucket.PortalSort = mode;
             _portal.Sort = mode;
             _manager.RequestSave();
         }
         else
         {
-            _manager.SortFence(Config, mode);
+            _manager.SortFence(ActiveBucket, mode);
         }
     }
 
@@ -1647,7 +1877,7 @@ public partial class FenceWindow : Window
         _manager.RequestSave();
     }
 
-    private void Default_Click(object sender, RoutedEventArgs e) => _manager.SetDefaultFence(Config);
+    private void Default_Click(object sender, RoutedEventArgs e) => _manager.SetDefaultFence(ActiveBucket);
 
     private void RollUp_Click(object sender, RoutedEventArgs e) => ToggleRollUp();
 
@@ -1667,6 +1897,39 @@ public partial class FenceWindow : Window
         Dispatcher.InvokeAsync(_manager.OpenSettings, DispatcherPriority.Input);
 
     private void Exit_Click(object sender, RoutedEventArgs e) => _manager.Exit();
+
+    private void ExcludeQuickHide_Click(object sender, RoutedEventArgs e) =>
+        _manager.SetExcludeFromQuickHide(this, ExcludeQuickHideItem.IsChecked);
+
+    private void Visibility_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string tag }) return;
+        FenceVisibilityMode? mode = Enum.TryParse(tag, out FenceVisibilityMode m) ? m : null;
+        _manager.SetFenceVisibilityMode(Config, mode);
+    }
+
+    private void Peek_Click(object sender, RoutedEventArgs e) =>
+        Dispatcher.InvokeAsync(_manager.BeginPeek, DispatcherPriority.Input);
+
+    internal static string VisibilityModeName(FenceVisibilityMode mode) => mode switch
+    {
+        FenceVisibilityMode.HoverReveal => "Fareyle belirme",
+        FenceVisibilityMode.Chameleon => "Bukalemun",
+        _ => "Normal",
+    };
+
+    /// <summary>Sürükleyerek çizilen kutu: konum/boyutu fiziksel piksellerle uygular ve kaydeder.</summary>
+    public void SetPhysicalBounds(int left, int top, int width, int height)
+    {
+        if (Handle == IntPtr.Zero) return;
+        NativeMethods.SetWindowPos(Handle, IntPtr.Zero, left, top, width, height,
+            NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
+        UpdateLayout();
+        Config.Left = Left;
+        Config.Top = Top;
+        Config.Width = ActualWidth;
+        Config.Height = ActualHeight;
+    }
 
     private static double? ParseTag(object? tag) =>
         tag is string s && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : null;
