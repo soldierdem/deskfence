@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>DeskFence</RootNamespace>
+    <AssemblyName>DeskFence</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\DeskFence.ico</ApplicationIcon>
+    <Version>0.6.0</Version>
+    <Product>DeskFence</Product>
+    <Description>Masaüstü simgelerini kutularda düzenleyen hafif WPF uygulaması.</Description>
+
+    <!-- Yalnızca Türkçe arayüz; başka dillerin kaynak uydu derlemeleri pakete girmesin. -->
+    <SatelliteResourceLanguages>tr</SatelliteResourceLanguages>
+
+    <!-- Arka planda bekleyen masaüstü uygulaması: arka plan GC iş parçacığı ve sunucu GC gereksiz.
+         Workstation, eşzamansız olmayan GC daha az iş parçacığı ve daha küçük yığın kullanır. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+</Project>

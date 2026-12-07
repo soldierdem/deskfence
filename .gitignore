@@ -1,0 +1,18 @@
+# Derleme çıktıları
+bin/
+obj/
+publish/
+artifacts/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.rsuser
+
+# Diğer
+*.log
+*.tmp
+Thumbs.db
