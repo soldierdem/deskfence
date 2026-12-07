@@ -97,3 +97,7 @@ src/DeskFence/
   Views/       Kutu penceresi, Ayarlar, Kurallar
 docs/          Faz faz test senaryoları
 ```
+
+## Lisans
+
+[MIT](LICENSE)
