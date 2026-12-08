@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using DeskFence.Models;
@@ -375,6 +376,199 @@ public partial class FenceWindow
         {
             _autoRolledAtEdge = false;
             ToggleRollUp();
+        }
+    }
+
+    // ================================================================ Canlı Animasyonlu Simge Sıralama (Android / FLIP)
+
+    private static readonly Duration ReorderSlideDuration = TimeSpan.FromMilliseconds(200);
+    private List<DesktopItemViewModel>? _liveDragItems;
+    private bool _liveDragCommitted;
+    private long _lastLiveShiftTick;
+
+    private void BeginInternalDrag(List<DesktopItemViewModel> dragged)
+    {
+        if (_portal is not null || !string.IsNullOrWhiteSpace(_searchQuery) || dragged.Count == 0)
+            return;
+
+        _liveDragItems = dragged;
+        _liveDragCommitted = false;
+        _lastLiveShiftTick = 0;
+        foreach (DesktopItemViewModel vm in dragged)
+            vm.IsDragging = true;
+    }
+
+    private void EndInternalDrag()
+    {
+        if (_liveDragItems is null) return;
+
+        foreach (DesktopItemViewModel vm in _liveDragItems)
+            vm.IsDragging = false;
+
+        bool committed = _liveDragCommitted;
+        _liveDragItems = null;
+        _liveDragCommitted = false;
+
+        if (!committed)
+        {
+            // Sürükleme iptal edildiyse (Esc vb.) simgeleri yumuşak animasyonla eski sırasına döndür.
+            Dictionary<DesktopItemViewModel, Point> before = CaptureVisualPositions();
+            _manager.RefreshWindowItems(this);
+            PlayFlipAnimation(before);
+        }
+    }
+
+    private bool TryLiveReorderDragOver(Point pos)
+    {
+        if (_liveDragItems is null || _liveDragItems.Count == 0) return false;
+
+        int targetIndex = FindLiveReorderSlot(pos);
+        if (targetIndex < 0) return true;
+
+        var dragSet = new HashSet<DesktopItemViewModel>(_liveDragItems);
+        var nonDragged = new List<DesktopItemViewModel>(Items.Count);
+        foreach (DesktopItemViewModel vm in Items)
+        {
+            if (!dragSet.Contains(vm))
+                nonDragged.Add(vm);
+        }
+
+        int insertAt = Math.Clamp(targetIndex, 0, nonDragged.Count);
+        var desired = new List<DesktopItemViewModel>(Items.Count);
+        desired.AddRange(nonDragged.Take(insertAt));
+        desired.AddRange(_liveDragItems);
+        desired.AddRange(nonDragged.Skip(insertAt));
+
+        // Sıra zaten aynıysa animasyon çalıştırma.
+        bool same = desired.Count == Items.Count;
+        for (int i = 0; same && i < desired.Count; i++)
+            same = ReferenceEquals(desired[i], Items[i]);
+        if (same) return true;
+
+        // Sınır üzerinde mikro titreşim (ping-pong) olmasın diye kısa bekleme.
+        long now = Environment.TickCount64;
+        if (now - _lastLiveShiftTick < 75) return true;
+        _lastLiveShiftTick = now;
+
+        Dictionary<DesktopItemViewModel, Point> before = CaptureVisualPositions();
+        SetItems(desired);
+        PlayFlipAnimation(before);
+        return true;
+    }
+
+    private bool TryCommitInternalDrop()
+    {
+        if (_liveDragItems is null) return false;
+        _liveDragCommitted = true;
+        _manager.CommitBucketOrder(ActiveBucket, Items.Select(i => i.FullPath).ToList());
+        return true;
+    }
+
+    /// <summary>
+    /// İmlecin üzerindeki hedef yuva dizinini, sürmekte olan FLIP kayma dönüşümünden bağımsız
+    /// "yerleşik" düzen koordinatlarıyla bulur (animasyon ortasında titreme olmaz).
+    /// </summary>
+    private int FindLiveReorderSlot(Point pos)
+    {
+        if (Items.Count == 0) return -1;
+
+        int closestRowIndex = -1;
+        double closestRowDist = double.MaxValue;
+        int closestOverall = Items.Count - 1;
+        double closestOverallDist = double.MaxValue;
+
+        for (int i = 0; i < Items.Count; i++)
+        {
+            if (ItemsList.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem c || !c.IsVisible)
+                continue;
+
+            Point origin = GetSettledOrigin(c);
+            var r = new Rect(origin, c.RenderSize);
+            var hit = r;
+            hit.Inflate(3, 3);
+            if (hit.Contains(pos))
+                return i;
+
+            double cx = r.Left + r.Width / 2;
+            double cy = r.Top + r.Height / 2;
+            double dx = pos.X - cx;
+            double dy = pos.Y - cy;
+            double dist2 = dx * dx + dy * dy;
+            if (dist2 < closestOverallDist)
+            {
+                closestOverallDist = dist2;
+                closestOverall = i;
+            }
+
+            if (pos.Y >= hit.Top && pos.Y <= hit.Bottom)
+            {
+                double hdist = pos.X < r.Left ? r.Left - pos.X : pos.X > r.Right ? pos.X - r.Right : 0;
+                if (hdist < closestRowDist)
+                {
+                    closestRowDist = hdist;
+                    closestRowIndex = i;
+                }
+            }
+        }
+
+        return closestRowIndex >= 0 ? closestRowIndex : closestOverall;
+    }
+
+    private Point GetSettledOrigin(ListBoxItem container)
+    {
+        Point visual = container.TranslatePoint(new Point(0, 0), ItemsList);
+        if (container.RenderTransform is TranslateTransform tt)
+            return new Point(visual.X - tt.X, visual.Y - tt.Y);
+        return visual;
+    }
+
+    private Dictionary<DesktopItemViewModel, Point> CaptureVisualPositions()
+    {
+        var map = new Dictionary<DesktopItemViewModel, Point>(Items.Count);
+        for (int i = 0; i < Items.Count; i++)
+        {
+            if (ItemsList.ItemContainerGenerator.ContainerFromIndex(i) is ListBoxItem c && c.IsVisible)
+                map[Items[i]] = c.TranslatePoint(new Point(0, 0), ItemsList);
+        }
+        return map;
+    }
+
+    private void PlayFlipAnimation(Dictionary<DesktopItemViewModel, Point> before)
+    {
+        ItemsList.UpdateLayout();
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        for (int i = 0; i < Items.Count; i++)
+        {
+            DesktopItemViewModel vm = Items[i];
+            if (!before.TryGetValue(vm, out Point oldVisual)) continue;
+            if (ItemsList.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem c || !c.IsVisible) continue;
+
+            Point newSettled = GetSettledOrigin(c);
+            double dx = oldVisual.X - newSettled.X;
+            double dy = oldVisual.Y - newSettled.Y;
+            if (Math.Abs(dx) < 0.75 && Math.Abs(dy) < 0.75) continue;
+
+            if (c.RenderTransform is not TranslateTransform tt || tt.IsFrozen)
+            {
+                tt = new TranslateTransform();
+                c.RenderTransform = tt;
+            }
+
+            var animX = new System.Windows.Media.Animation.DoubleAnimation(dx, 0, ReorderSlideDuration)
+            {
+                EasingFunction = ease,
+                FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop,
+            };
+            var animY = new System.Windows.Media.Animation.DoubleAnimation(dy, 0, ReorderSlideDuration)
+            {
+                EasingFunction = ease,
+                FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop,
+            };
+            tt.X = 0;
+            tt.Y = 0;
+            tt.BeginAnimation(TranslateTransform.XProperty, animX, System.Windows.Media.Animation.HandoffBehavior.SnapshotAndReplace);
+            tt.BeginAnimation(TranslateTransform.YProperty, animY, System.Windows.Media.Animation.HandoffBehavior.SnapshotAndReplace);
         }
     }
 }

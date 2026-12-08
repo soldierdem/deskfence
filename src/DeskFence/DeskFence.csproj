@@ -10,7 +10,7 @@
     <AssemblyName>DeskFence</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\DeskFence.ico</ApplicationIcon>
-    <Version>0.8.0</Version>
+    <Version>0.8.1</Version>
     <Product>DeskFence</Product>
     <Description>Masaüstü simgelerini kutularda düzenleyen hafif WPF uygulaması.</Description>
 

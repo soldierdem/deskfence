@@ -116,6 +116,11 @@
                                 <Setter TargetName="Bd" Property="Background" Value="#38FFFFFF" />
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="#55FFFFFF" />
                             </Trigger>
+                            <DataTrigger Binding="{Binding IsDragging}" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.32" />
+                                <Setter TargetName="Bd" Property="Background" Value="#1E60CDFF" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#8860CDFF" />
+                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -149,6 +154,11 @@
                                 <Setter TargetName="Bd" Property="Background" Value="#38FFFFFF" />
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="#55FFFFFF" />
                             </Trigger>
+                            <DataTrigger Binding="{Binding IsDragging}" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.32" />
+                                <Setter TargetName="Bd" Property="Background" Value="#1E60CDFF" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#8860CDFF" />
+                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>

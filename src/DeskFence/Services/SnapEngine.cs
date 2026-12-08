@@ -8,7 +8,7 @@ public readonly record struct SnapRect(int Left, int Top, int Right, int Bottom)
 }
 
 /// <summary>Bir taşıma/boyutlandırma boyunca sabit kalan yapışma hedefleri (fiziksel piksel).</summary>
-internal sealed record SnapContext(IReadOnlyList<SnapRect> WorkAreas, IReadOnlyList<SnapRect> Others, int Tolerance);
+internal sealed record SnapContext(IReadOnlyList<SnapRect> WorkAreas, IReadOnlyList<SnapRect> Others, int Tolerance, int Gap);
 
 /// <summary>Boyutlandırmada sürüklenen kenarlar.</summary>
 [Flags]
@@ -36,17 +36,23 @@ public static class SnapEngine
     /// <summary>Boyutlandırmada kutunun inebileceği en küçük kenar uzunluğu (piksel).</summary>
     public const int MinSize = 40;
 
+    /// <summary>Yan yana / alt alta hizalanan iki kutu arasındaki otomatik düzenli boşluk (DIP).</summary>
+    public const int DefaultFenceGapDip = 10;
+
     /// <param name="rect">Önerilen dikdörtgen (WM_MOVING / WM_SIZING).</param>
     /// <param name="moving">true: taşıma (iki kenar birlikte kayar); false: boyutlandırma.</param>
     /// <param name="edges">Boyutlandırmada sürüklenen kenarlar (taşımada yok sayılır).</param>
     /// <param name="workAreas">Monitör çalışma alanları (görev çubuğu hariç).</param>
     /// <param name="others">Diğer kutuların dikdörtgenleri.</param>
     /// <param name="tolerance">Yapışma mesafesi (piksel).</param>
+    /// <param name="gap">Komşu kutular arasındaki otomatik boşluk (piksel).</param>
     public static SnapRect Snap(SnapRect rect, bool moving, SnapEdges edges,
-        IReadOnlyList<SnapRect> workAreas, IReadOnlyList<SnapRect> others, int tolerance)
+        IReadOnlyList<SnapRect> workAreas, IReadOnlyList<SnapRect> others, int tolerance, int gap = 0)
     {
         if (tolerance <= 0) return rect;
         if (moving) edges = SnapEdges.All;
+        gap = Math.Max(0, gap);
+        int overlapMargin = tolerance + gap;
 
         // --- Yatay eksen (sol/sağ kenarlar) ---
         var xLines = new List<(int Value, bool ForLeft, bool ForRight)>();
@@ -57,11 +63,11 @@ public static class SnapEngine
         }
         foreach (SnapRect o in others)
         {
-            if (!Overlaps(rect.Top, rect.Bottom, o.Top, o.Bottom, tolerance)) continue;
-            xLines.Add((o.Right, true, false)); // Sağına yapış
-            xLines.Add((o.Left, false, true));  // Soluna yapış
-            xLines.Add((o.Left, true, false));  // Sol kenarları hizala
-            xLines.Add((o.Right, false, true)); // Sağ kenarları hizala
+            if (!Overlaps(rect.Top, rect.Bottom, o.Top, o.Bottom, overlapMargin)) continue;
+            xLines.Add((o.Right + gap, true, false)); // Sağına düzenli boşlukla yapış
+            xLines.Add((o.Left - gap, false, true));  // Soluna düzenli boşlukla yapış
+            xLines.Add((o.Left, true, false));        // Sol kenarları aynı hizaya getir
+            xLines.Add((o.Right, false, true));       // Sağ kenarları aynı hizaya getir
         }
 
         int? dLeft = edges.HasFlag(SnapEdges.Left) ? Best(rect.Left, xLines.Where(l => l.ForLeft).Select(l => l.Value), tolerance) : null;
@@ -88,11 +94,11 @@ public static class SnapEngine
         }
         foreach (SnapRect o in others)
         {
-            if (!Overlaps(left, right, o.Left, o.Right, tolerance)) continue;
-            yLines.Add((o.Bottom, true, false)); // Altına yapış
-            yLines.Add((o.Top, false, true));    // Üstüne yapış
-            yLines.Add((o.Top, true, false));    // Üst kenarları hizala
-            yLines.Add((o.Bottom, false, true)); // Alt kenarları hizala
+            if (!Overlaps(left, right, o.Left, o.Right, overlapMargin)) continue;
+            yLines.Add((o.Bottom + gap, true, false)); // Altına düzenli boşlukla yapış
+            yLines.Add((o.Top - gap, false, true));    // Üstüne düzenli boşlukla yapış
+            yLines.Add((o.Top, true, false));          // Üst kenarları aynı hizaya getir
+            yLines.Add((o.Bottom, false, true));       // Alt kenarları aynı hizaya getir
         }
 
         int? dTop = edges.HasFlag(SnapEdges.Top) ? Best(rect.Top, yLines.Where(l => l.ForTop).Select(l => l.Value), tolerance) : null;

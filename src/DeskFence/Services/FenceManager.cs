@@ -243,7 +243,7 @@ public sealed partial class FenceManager : IDisposable
         Rect work = SystemParameters.WorkArea;
         if (near is not null)
         {
-            double right = near.Left + near.ActualWidth + 16;
+            double right = near.Left + near.ActualWidth + SnapEngine.DefaultFenceGapDip;
             bool fitsRight = right + fence.Width <= work.Right;
             fence.Left = fitsRight ? right : near.Left + 32;
             fence.Top = fitsRight ? near.Top : near.Top + 32;
@@ -625,6 +625,26 @@ public sealed partial class FenceManager : IDisposable
             _ = ImportAsync(external, target, anchorPath, externalMode);
     }
 
+    /// <summary>Aynı kutu/sekme içinde canlı animasyonla yapılan yeni simge sırasını kalıcılaştırır.</summary>
+    public void CommitBucketOrder(IFenceBucket target, IReadOnlyList<string> orderedPaths)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var next = new List<string>(Math.Max(orderedPaths.Count, target.ItemPaths.Count));
+        foreach (string p in orderedPaths)
+        {
+            if (seen.Add(p))
+                next.Add(p);
+        }
+        // Bekleyen içe aktarmalar veya o an görünmeyen yollar kaybolmasın.
+        foreach (string p in target.ItemPaths)
+        {
+            if (seen.Add(p))
+                next.Add(p);
+        }
+        target.ItemPaths = next;
+        RequestSave();
+    }
+
     /// <summary>Yolları tüm kutulardan ve sekmelerden çıkarıp hedef birime, çapa öğesinin önüne yerleştirir.</summary>
     private void PlaceItems(IReadOnlyList<string> paths, IFenceBucket target, string? anchorPath)
     {
@@ -986,8 +1006,10 @@ public sealed partial class FenceManager : IDisposable
         }
 
         uint dpi = ShellTrayNativeMethods.GetDpiForWindow(self.Handle);
-        int tolerance = (int)Math.Round(Settings.SnapDistance * (dpi == 0 ? 1.0 : dpi / 96.0));
-        return new SnapContext(areas, others, tolerance);
+        double scale = dpi == 0 ? 1.0 : dpi / 96.0;
+        int tolerance = (int)Math.Round(Settings.SnapDistance * scale);
+        int gap = (int)Math.Round(SnapEngine.DefaultFenceGapDip * scale);
+        return new SnapContext(areas, others, tolerance, gap);
     }
 
     // ================================================================== Ekran düzeni ve yerleşim yedekleri

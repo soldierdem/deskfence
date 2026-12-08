@@ -1,0 +1,125 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - '[0-9]*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release etiketi (ör. 0.8.1)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Determine version
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = if ('${{ github.event_name }}' -eq 'workflow_dispatch') { '${{ inputs.tag }}' } else { '${{ github.ref_name }}' }
+          $ver = $tag.TrimStart('v')
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "ver=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Publish Framework-Dependent & Self-Contained
+        shell: pwsh
+        run: |
+          $ver = '${{ steps.ver.outputs.ver }}'
+          dotnet publish src/DeskFence/DeskFence.csproj -p:PublishProfile=FrameworkDependent -p:Version=$ver
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish src/DeskFence/DeskFence.csproj -p:PublishProfile=SelfContained -p:Version=$ver
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package release assets and SHA256SUMS
+        shell: pwsh
+        run: |
+          $ver = '${{ steps.ver.outputs.ver }}'
+          $outDir = 'release-assets'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          $exeName = "DeskFence-$ver-win-x64.exe"
+          $zipName = "DeskFence-$ver-win-x64-selfcontained.zip"
+          Copy-Item 'publish/framework-dependent/DeskFence.exe' "$outDir/$exeName" -Force
+          Compress-Archive -Path 'publish/self-contained/DeskFence.exe' -DestinationPath "$outDir/$zipName" -CompressionLevel Optimal
+
+          $h1 = (Get-FileHash "$outDir/$exeName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $h2 = (Get-FileHash "$outDir/$zipName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          @("$h1  $exeName", "$h2  $zipName") | Set-Content -Path "$outDir/SHA256SUMS.txt" -Encoding ASCII
+
+          $exeKb = [math]::Round((Get-Item "$outDir/$exeName").Length / 1KB)
+          $zipMb = [math]::Round((Get-Item "$outDir/$zipName").Length / 1MB)
+          "exe_kb=$exeKb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "zip_mb=$zipMb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+        id: pkg
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = '${{ steps.ver.outputs.tag }}'
+          $ver = '${{ steps.ver.outputs.ver }}'
+          $exeKb = '${{ steps.pkg.outputs.exe_kb }}'
+          $zipMb = '${{ steps.pkg.outputs.zip_mb }}'
+          $title = "DeskFence $ver"
+
+          $prevTag = git describe --tags --abbrev=0 "$tag^" 2>$null
+          $commits = if ($prevTag) {
+            git log "$prevTag..$tag" --pretty=format:"- %s"
+          } else {
+            git log -n 10 --pretty=format:"- %s"
+          }
+
+          $notes = @"
+          DeskFence $ver — masaüstü simgelerini şeffaf kutularda ve sekmelerde düzenleyen hafif, bağımsız Windows uygulaması.
+
+          ## İndirme
+
+          | Dosya | Ne zaman? |
+          |---|---|
+          | **DeskFence-$ver-win-x64.exe** (~$exeKb KB) | Bilgisayarda [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) varsa veya kurabiliyorsanız |
+          | **DeskFence-$ver-win-x64-selfcontained.zip** (~$zipMb MB) | Hiçbir şey kurmadan çalışsın istiyorsanız. Zip'i açın, içindeki tek ``DeskFence.exe``'yi çalıştırın |
+
+          Kurulum yok: EXE'yi istediğiniz klasöre koyup çalıştırın. Ayarlar ``%AppData%\DeskFence`` altında saklanır.
+
+          > EXE imzalı değildir; Windows SmartScreen ilk açılışta uyarabilir: **Ek bilgi ▸ Yine de çalıştır**.
+
+          ## Değişiklikler
+
+          $($commits -join "`n")
+
+          Gereksinim: Windows 10 / 11, x64. SHA256 özetleri ``SHA256SUMS.txt`` dosyasında.
+          "@
+
+          $notesPath = 'release-assets/notes.md'
+          $notes | Set-Content -Path $notesPath -Encoding UTF8
+
+          $files = @(
+            "release-assets/DeskFence-$ver-win-x64.exe",
+            "release-assets/DeskFence-$ver-win-x64-selfcontained.zip",
+            "release-assets/SHA256SUMS.txt"
+          )
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --clobber
+            gh release edit $tag --title $title --notes-file $notesPath
+          } else {
+            gh release create $tag @files --title $title --notes-file $notesPath
+          }

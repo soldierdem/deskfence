@@ -675,17 +675,20 @@ public partial class FenceWindow : Window
             ItemsList.SelectedItems.Add(pressed);
         }
 
-        string[] paths = SelectedInDisplayOrder().Select(i => i.FullPath).ToArray();
+        List<DesktopItemViewModel> draggedItems = SelectedInDisplayOrder();
+        string[] paths = draggedItems.Select(i => i.FullPath).ToArray();
 
         // Standart CF_HDROP: başka kutuya, aynı kutuya, Explorer'a veya Geri Dönüşüm Kutusu'na bırakılabilir.
         var data = new DataObject(DataFormats.FileDrop, paths);
         _dragSourceActive = true; // Geçici açık (peek) kutu sürükleme sürerken kapanmasın.
+        BeginInternalDrag(draggedItems);
         try
         {
             DragDrop.DoDragDrop(ItemsList, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
         }
         finally
         {
+            EndInternalDrag();
             _dragSourceActive = false;
         }
     }
@@ -725,9 +728,16 @@ public partial class FenceWindow : Window
 
         Point pos = e.GetPosition(ItemsList);
         if (_portal is null && e.Effects != DragDropEffects.None)
-            UpdateInsertion(pos); // Portalda sıra klasörden gelir; ekleme çizgisi yok.
+        {
+            if (TryLiveReorderDragOver(pos))
+                RemoveInsertion();
+            else
+                UpdateInsertion(pos);
+        }
         else
+        {
             RemoveInsertion();
+        }
         AutoScroll(pos);
     }
 
@@ -761,7 +771,7 @@ public partial class FenceWindow : Window
 
         if (_portal is not null)
             _manager.HandlePortalDrop(_portal.CurrentPath, paths, mode);
-        else
+        else if (!TryCommitInternalDrop())
             _manager.HandleDrop(ActiveBucket, paths, anchor?.FullPath, mode);
 
         // Taşımayı biz yaptık (ya da yalnızca kutu ataması değişti): kaynağa "Move" dönersek
@@ -1115,7 +1125,7 @@ public partial class FenceWindow : Window
                     SnapEdges edges = moving ? SnapEdges.All : SnapEngine.EdgesFromSizingCode(wParam.ToInt32());
                     snapped = ShellTrayNativeMethods.IsKeyDown(ShellTrayNativeMethods.VK_MENU)
                         ? proposed
-                        : SnapEngine.Snap(proposed, moving, edges, ctx.WorkAreas, ctx.Others, ctx.Tolerance);
+                        : SnapEngine.Snap(proposed, moving, edges, ctx.WorkAreas, ctx.Others, ctx.Tolerance, ctx.Gap);
                     _lastProposed = proposed;
                     _lastSnapped = snapped;
                 }

@@ -11,6 +11,7 @@ public sealed class DesktopItemViewModel : INotifyPropertyChanged
     private DesktopItem _item;
     private ImageSource? _icon;
     private bool _isRenaming;
+    private bool _isDragging;
 
     public DesktopItemViewModel(DesktopItem item)
     {
@@ -47,6 +48,18 @@ public sealed class DesktopItemViewModel : INotifyPropertyChanged
         {
             if (_isRenaming == value) return;
             _isRenaming = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Simge şu anda kutu içinde sürüklenerek yeniden sıralanıyor mu?</summary>
+    public bool IsDragging
+    {
+        get => _isDragging;
+        set
+        {
+            if (_isDragging == value) return;
+            _isDragging = value;
             OnPropertyChanged();
         }
     }

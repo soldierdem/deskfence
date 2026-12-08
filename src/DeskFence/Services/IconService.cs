@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -18,8 +19,25 @@ namespace DeskFence.Services;
 /// </summary>
 internal sealed class IconService
 {
+    private const int ThumbnailSizePx = 96;
+    private const int MaxThumbnailCache = 256;
+
+    /// <summary>Önizleme (küçük resim) gösterilecek görsel / video / medya uzantıları.</summary>
+    private static readonly HashSet<string> ThumbnailExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff", ".jfif", ".heic", ".heif", ".avif",
+        ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v", ".svg", ".psd", ".pdf",
+    };
+
+    /// <summary>Shell önbelleği kapalı/hazır değilse WPF ile doğrudan çözülebilen görsel uzantıları.</summary>
+    private static readonly HashSet<string> DirectImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff", ".jfif",
+    };
+
     private readonly ShellWorker _shell;
     private readonly ConcurrentDictionary<int, BitmapSource> _cache = new();
+    private readonly ConcurrentDictionary<(string Path, long Ticks), BitmapSource> _thumbnailCache = new();
     private IImageList? _imageList; // Yalnızca shell iş parçacığında kullanılır.
 
     public IconService(ShellWorker shell)
@@ -28,13 +46,20 @@ internal sealed class IconService
     }
 
     /// <summary>Önbellekteki farklı ikon sayısı (tanılama için).</summary>
-    public int CachedIconCount => _cache.Count;
+    public int CachedIconCount => _cache.Count + _thumbnailCache.Count;
 
-    /// <summary>Dosya/klasör/kısayol ikonunu arka planda yükler. Başarısızsa null.</summary>
+    /// <summary>Dosya/klasör/kısayol ikonunu (ve görsellerde önizlemesini) arka planda yükler. Başarısızsa null.</summary>
     public Task<BitmapSource?> GetIconAsync(string path) => _shell.InvokeAsync(() => Load(path));
 
     private BitmapSource? Load(string path)
     {
+        string ext = Path.GetExtension(path);
+        if (ext.Length > 0 && ThumbnailExtensions.Contains(ext) && File.Exists(path))
+        {
+            if (TryGetThumbnail(path, ext) is BitmapSource thumb)
+                return thumb;
+        }
+
         var info = new SHFILEINFO();
         IntPtr result = SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf<SHFILEINFO>(),
             SHGFI_SYSICONINDEX | SHGFI_ICON | SHGFI_OVERLAYINDEX | SHGFI_LARGEICON);
@@ -90,5 +115,101 @@ internal sealed class IconService
             Logger.Error("SHGetImageList(SHIL_EXTRALARGE) başarısız.");
 
         return _imageList;
+    }
+
+    private BitmapSource? TryGetThumbnail(string path, string ext)
+    {
+        long ticks;
+        try
+        {
+            ticks = File.GetLastWriteTimeUtc(path).Ticks;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+
+        var key = (path.ToLowerInvariant(), ticks);
+        if (_thumbnailCache.TryGetValue(key, out BitmapSource? cached))
+            return cached;
+
+        BitmapSource? bitmap = TryLoadShellThumbnail(path)
+            ?? (DirectImageExtensions.Contains(ext) ? TryLoadDirectImageThumbnail(path) : null);
+
+        if (bitmap is null)
+            return null;
+
+        if (_thumbnailCache.Count >= MaxThumbnailCache)
+            _thumbnailCache.Clear();
+
+        return _thumbnailCache.GetOrAdd(key, bitmap);
+    }
+
+    /// <summary>Windows Kabuğu (IShellItemImageFactory) ile yerel küçük resim alır (PNG/JPG/HEIC/MP4/PDF vb.).</summary>
+    private static BitmapSource? TryLoadShellThumbnail(string path)
+    {
+        IShellItemImageFactory? factory = null;
+        IntPtr hBitmap = IntPtr.Zero;
+        try
+        {
+            Guid iid = IID_IShellItemImageFactory;
+            if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out factory) != 0 || factory is null)
+                return null;
+
+            int hr = factory.GetImage(new SIZE(ThumbnailSizePx, ThumbnailSizePx),
+                SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK, out hBitmap);
+            if (hr != 0 || hBitmap == IntPtr.Zero)
+                return null;
+
+            BitmapSource src = Imaging.CreateBitmapSourceFromHBitmap(
+                hBitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            src.Freeze();
+            return src;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (hBitmap != IntPtr.Zero)
+                DeleteObject(hBitmap);
+            if (factory is not null)
+                Marshal.ReleaseComObject(factory);
+        }
+    }
+
+    /// <summary>
+    /// Shell küçük resim veremediğinde standart görselleri dosyayı kilitlemeden bellek üzerinden çözer.
+    /// </summary>
+    private static BitmapSource? TryLoadDirectImageThumbnail(string path)
+    {
+        try
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists || fi.Length == 0 || fi.Length > 40 * 1024 * 1024)
+                return null;
+
+            byte[] bytes;
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                bytes = new byte[fs.Length];
+                fs.ReadExactly(bytes);
+            }
+
+            using var ms = new MemoryStream(bytes);
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.StreamSource = ms;
+            bmp.DecodePixelWidth = ThumbnailSizePx;
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
     }
 }
