@@ -32,7 +32,7 @@ internal static class WindowEffects
     /// Pencere çerçevesi özellikleri: Win11'de DWM ile pürüzsüz yuvarlak köşe + ince kenarlık,
     /// tüm sürümlerde Aero Peek (masaüstüne göz at) sırasında gizlenmeme.
     /// </summary>
-    public static void ApplyFrame(IntPtr hwnd, Color border)
+    public static void ApplyFrame(IntPtr hwnd, Color border, CornerStyle cornerStyle = CornerStyle.Rounded)
     {
         int on = 1;
         DwmSetWindowAttribute(hwnd, DWMWA_EXCLUDED_FROM_PEEK, ref on, sizeof(int));
@@ -40,11 +40,83 @@ internal static class WindowEffects
 
         if (IsWindows11)
         {
-            int corner = DWMWCP_ROUND;
-            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+            ApplyCorners(hwnd, cornerStyle);
 
             int colorRef = border.R | (border.G << 8) | (border.B << 16); // COLORREF = 0x00BBGGRR
             DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref colorRef, sizeof(int));
+        }
+    }
+
+    /// <summary>Win11 DWM köşe yuvarlatma stilini günceller (Yuvarlak / Hafif / Keskin).</summary>
+    public static void ApplyCorners(IntPtr hwnd, CornerStyle style)
+    {
+        if (!IsWindows11 || hwnd == IntPtr.Zero) return;
+        const int DWMWCP_DONOTROUND = 1;
+        const int DWMWCP_ROUNDSMALL = 3;
+        int pref = style switch
+        {
+            CornerStyle.Sharp => DWMWCP_DONOTROUND,
+            CornerStyle.SmallRounded => DWMWCP_ROUNDSMALL,
+            _ => DWMWCP_ROUND,
+        };
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+    }
+
+    /// <summary>
+    /// Mevcut Windows duvar kağıdının baskın renginden beyaz yazıların okunabileceği koyu bir
+    /// kutu ton rengi ("#RRGGBB") örnekler. Okunamazsa null döner.
+    /// </summary>
+    public static string? TrySampleWallpaperColor()
+    {
+        try
+        {
+            var sb = new System.Text.StringBuilder(1024);
+            const uint SPI_GETDESKWALLPAPER = 0x0073;
+            if (!SystemParametersInfo(SPI_GETDESKWALLPAPER, (uint)sb.Capacity, sb, 0))
+                return null;
+            string path = sb.ToString();
+            if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
+                return null;
+
+            var bmp = new System.Windows.Media.Imaging.BitmapImage();
+            bmp.BeginInit();
+            bmp.UriSource = new Uri(path, UriKind.Absolute);
+            bmp.DecodePixelWidth = 48;
+            bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            bmp.EndInit();
+            bmp.Freeze();
+
+            var converted = new System.Windows.Media.Imaging.FormatConvertedBitmap(bmp, PixelFormats.Bgra32, null, 0);
+            int w = converted.PixelWidth, h = converted.PixelHeight;
+            if (w <= 0 || h <= 0) return null;
+
+            byte[] pixels = new byte[w * h * 4];
+            converted.CopyPixels(pixels, w * 4, 0);
+
+            long sumR = 0, sumG = 0, sumB = 0, count = 0;
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                sumB += pixels[i];
+                sumG += pixels[i + 1];
+                sumR += pixels[i + 2];
+                count++;
+            }
+            if (count == 0) return null;
+
+            // Beyaz metinlerin her zaman okunabilir kalması için rengi koyu-doygun bir tona indirge.
+            double r = sumR / (double)count;
+            double g = sumG / (double)count;
+            double b = sumB / (double)count;
+            double max = Math.Max(r, Math.Max(g, b));
+            double scale = max > 92 ? 92.0 / max : (max < 36 && max > 0 ? 44.0 / max : 1.0);
+            byte rr = (byte)Math.Clamp(Math.Round(r * scale), 16, 108);
+            byte gg = (byte)Math.Clamp(Math.Round(g * scale), 16, 108);
+            byte bb = (byte)Math.Clamp(Math.Round(b * scale), 16, 108);
+            return $"#{rr:X2}{gg:X2}{bb:X2}";
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -118,4 +190,8 @@ internal static class WindowEffects
     [DllImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeleteObject(IntPtr hObject);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SystemParametersInfo(uint uiAction, uint uiParam, System.Text.StringBuilder pvParam, uint fWinIni);
 }

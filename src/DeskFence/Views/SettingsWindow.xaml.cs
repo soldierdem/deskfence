@@ -32,11 +32,23 @@ public partial class SettingsWindow : Window
 
     private AppSettings Settings => _manager.Settings;
 
+    private void Nav_Checked(object sender, RoutedEventArgs e)
+    {
+        if (PageGeneral is null || sender is not RadioButton { Tag: string tag }) return;
+        PageGeneral.Visibility = tag == "0" ? Visibility.Visible : Visibility.Collapsed;
+        PageAppearance.Visibility = tag == "1" ? Visibility.Visible : Visibility.Collapsed;
+        PageInteraction.Visibility = tag == "2" ? Visibility.Visible : Visibility.Collapsed;
+        PageLayout.Visibility = tag == "3" ? Visibility.Visible : Visibility.Collapsed;
+        PageBackup.Visibility = tag == "4" ? Visibility.Visible : Visibility.Collapsed;
+        ContentScroll?.ScrollToTop();
+    }
+
     private void LoadValues()
     {
         _loading = true;
         try
         {
+            SidebarSummary.Text = $"{_manager.FenceCount} kutu · {_manager.PageCount} sayfa";
             StartWithWindowsBox.IsChecked = StartupRegistration.IsEnabled();
             StartupNote.Text = StartupRegistration.PointsElsewhere()
                 ? "Başlangıç kaydı başka bir DeskFence.exe konumunu gösteriyor. İşaretlerseniz bu konumla güncellenir."
@@ -47,6 +59,8 @@ public partial class SettingsWindow : Window
             RestoreIconsBox.IsChecked = Settings.RestoreDesktopIconsOnExit;
 
             LockBox.IsChecked = Settings.LockFences;
+            PrivacyModeBox.IsChecked = Settings.PrivacyMode;
+            AutoRollUpEdgeBox.IsChecked = Settings.AutoRollUpAtEdge;
             SnapBox.IsChecked = Settings.SnapEnabled;
             SnapSlider.Value = Settings.SnapDistance;
             SnapSlider.IsEnabled = Settings.SnapEnabled;
@@ -61,6 +75,8 @@ public partial class SettingsWindow : Window
             SelectByTag(VisibilityBox, Settings.DefaultVisibilityMode.ToString());
             ChameleonSlider.Value = Math.Round(Settings.ChameleonOpacity * 100);
             ChameleonValueText.Text = $"%{(int)Math.Round(Settings.ChameleonOpacity * 100)}";
+            SelectByTag(CornerStyleBox, Settings.CornerStyle.ToString());
+            SelectByTag(TitleVisibilityBox, Settings.DefaultTitleVisibility.ToString());
 
             if (!_capturingHotKey)
             {
@@ -69,7 +85,7 @@ public partial class SettingsWindow : Window
             }
             SelectByTag(DragCreateBox, Settings.DragCreateTrigger.ToString());
             PageSwitchBox.IsChecked = Settings.PageSwitchEnabled;
-            PagesSummaryText.Text = $"{_manager.PageCount} sayfa (etkin: {_manager.GetPageName(_manager.CurrentPageIndex)})";
+            LoadPages();
 
             ReduceBlurBox.IsChecked = Settings.ReduceBlurWhileDragging;
             HardwareBox.IsChecked = Settings.HardwareAcceleration;
@@ -224,9 +240,66 @@ public partial class SettingsWindow : Window
         _manager.SetPageSwitchEnabled(PageSwitchBox.IsChecked == true);
     }
 
+    private sealed record PageRow(int Index, string Label, string Badge);
+
+    private void LoadPages(int? selectIndex = null)
+    {
+        int keep = selectIndex ?? (PagesList.SelectedItem as PageRow)?.Index ?? _manager.CurrentPageIndex;
+        int current = _manager.CurrentPageIndex;
+        var rows = Enumerable.Range(0, _manager.PageCount)
+            .Select(i => new PageRow(i, $"{i + 1}. {_manager.GetPageName(i)}", i == current ? "Etkin" : string.Empty))
+            .ToList();
+        PagesList.ItemsSource = rows;
+        PagesList.SelectedItem = rows.FirstOrDefault(r => r.Index == keep) ?? rows.FirstOrDefault();
+        UpdatePageButtons();
+    }
+
+    private void UpdatePageButtons()
+    {
+        bool hasSelection = PagesList.SelectedItem is PageRow;
+        SwitchPageButton.IsEnabled = hasSelection && ((PageRow)PagesList.SelectedItem!).Index != _manager.CurrentPageIndex;
+        RenamePageButton.IsEnabled = hasSelection;
+        DeletePageButton.IsEnabled = hasSelection && _manager.PageCount > 1;
+    }
+
+    private void PagesList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdatePageButtons();
+
+    private void PagesList_MouseDoubleClick(object sender, MouseButtonEventArgs e) => SwitchSelectedPage();
+
+    private void SwitchPage_Click(object sender, RoutedEventArgs e) => SwitchSelectedPage();
+
+    private void SwitchSelectedPage()
+    {
+        if (PagesList.SelectedItem is not PageRow row) return;
+        _manager.SwitchToPage(row.Index, animate: true);
+        LoadValues();
+    }
+
     private void AddPage_Click(object sender, RoutedEventArgs e)
     {
-        _manager.CreatePage(switchTo: true);
+        int idx = _manager.CreatePage(switchTo: true);
+        LoadValues();
+        LoadPages(idx);
+    }
+
+    private void RenamePage_Click(object sender, RoutedEventArgs e)
+    {
+        if (PagesList.SelectedItem is not PageRow row) return;
+        string? name = DialogHost.PromptText(this, "Sayfayı Yeniden Adlandır", "Yeni sayfa adı:", _manager.GetPageName(row.Index));
+        if (string.IsNullOrWhiteSpace(name)) return;
+        _manager.RenamePage(row.Index, name);
+        LoadValues();
+        LoadPages(row.Index);
+    }
+
+    private void DeletePage_Click(object sender, RoutedEventArgs e)
+    {
+        if (PagesList.SelectedItem is not PageRow row || _manager.PageCount <= 1) return;
+        if (MessageBox.Show(this,
+                $"\"{_manager.GetPageName(row.Index)}\" sayfası silinsin mi? Bu sayfadaki kutular komşu sayfaya taşınır.",
+                "DeskFence", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        _manager.DeletePage(row.Index);
         LoadValues();
     }
 
@@ -245,6 +318,18 @@ public partial class SettingsWindow : Window
     {
         if (_loading) return;
         _manager.SetLockFences(LockBox.IsChecked == true);
+    }
+
+    private void PrivacyMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _manager.SetPrivacyMode(PrivacyModeBox.IsChecked == true);
+    }
+
+    private void AutoRollUpEdge_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _manager.SetAutoRollUpAtEdge(AutoRollUpEdgeBox.IsChecked == true);
     }
 
     private void Snap_Changed(object sender, RoutedEventArgs e)
@@ -288,6 +373,20 @@ public partial class SettingsWindow : Window
         ChameleonValueText.Text = $"%{value}";
         if (!_loading)
             _manager.SetChameleonOpacity(value / 100.0);
+    }
+
+    private void CornerStyle_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || CornerStyleBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        if (Enum.TryParse(tag, out CornerStyle style))
+            _manager.SetCornerStyle(style);
+    }
+
+    private void TitleVisibility_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || TitleVisibilityBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        if (Enum.TryParse(tag, out TitleVisibilityMode mode))
+            _manager.SetDefaultTitleVisibility(mode);
     }
 
     private void ReduceBlur_Changed(object sender, RoutedEventArgs e)
@@ -380,6 +479,70 @@ public partial class SettingsWindow : Window
         _manager.DeleteSnapshot(row.Id);
         LoadSnapshots();
         SnapshotStatus.Text = "Yedek silindi.";
+    }
+
+    // ------------------------------------------------------------------ Taşıma ve sıfırlama
+
+    private void ExportBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "DeskFence Ayarlarını Dışa Aktar",
+            Filter = "JSON yedek dosyası (*.json)|*.json",
+            FileName = $"DeskFence-yedek-{DateTime.Now:yyyyMMdd}.json",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            _manager.ExportBackup(dialog.FileName);
+            BackupStatus.Text = $"Dışa aktarıldı: {dialog.FileName}";
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Ayarlar dışa aktarılamadı.", ex);
+            MessageBox.Show(this, $"Dışa aktarma başarısız:\n\n{ex.Message}", "DeskFence",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ImportBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "DeskFence Yedeğini İçe Aktar",
+            Filter = "JSON yedek dosyası (*.json)|*.json",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        if (MessageBox.Show(this,
+                "Mevcut kutu düzeniniz ve ayarlarınız seçilen yedekle değiştirilecek (masaüstü dosyalarınıza dokunulmaz). Devam edilsin mi?",
+                "DeskFence", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            _manager.ImportBackup(dialog.FileName);
+            LoadValues();
+            BackupStatus.Text = "Yedek başarıyla içe aktarıldı.";
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Yedek içe aktarılamadı.", ex);
+            MessageBox.Show(this, $"Yedek dosyası okunamadı:\n\n{ex.Message}", "DeskFence",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ResetDefaults_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this,
+                "Tüm kutu yerleşimi ve ayarlar varsayılana sıfırlanacak.\nGerçek masaüstü dosyalarınıza dokunulmaz; tüm öğeler tek bir 'Masaüstü' kutusunda toplanır.\n\nDevam edilsin mi?",
+                "DeskFence", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        _manager.ResetToDefaults();
+        LoadValues();
+        BackupStatus.Text = "Varsayılan yerleşime sıfırlandı.";
     }
 
     // ------------------------------------------------------------------ Alt çubuk

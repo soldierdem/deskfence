@@ -1152,9 +1152,10 @@ public sealed partial class FenceManager : IDisposable
     {
         if (_tray is null) return;
         string state = _quickHidden ? " (gizli)" : string.Empty;
+        string privacy = Settings.PrivacyMode ? " · gizlilik" : string.Empty;
         string locked = Settings.LockFences ? " · kilitli" : string.Empty;
         string page = PageCount > 1 ? $" · {GetPageName(CurrentPageIndex)}" : string.Empty;
-        _tray.ToolTip = $"DeskFence — {_windows.Count} kutu{page}{state}{locked}";
+        _tray.ToolTip = $"DeskFence — {_windows.Count} kutu{page}{state}{privacy}{locked}";
     }
 
     private void ShowTrayMenu()
@@ -1169,6 +1170,7 @@ public sealed partial class FenceManager : IDisposable
         menu.Items.Add(new Separator());
         menu.Items.Add(TrayItem(_quickHidden ? "Tümünü Göster" : "Tümünü Gizle", ToggleQuickHide, gesture: "Çift tık"));
         menu.Items.Add(TrayItem("Peek (pencerelerin üstüne getir)", BeginPeek, gesture: PeekHotKeyText is { Length: > 0 } hk ? $"Tek tık · {hk}" : "Tek tık"));
+        menu.Items.Add(TrayItem("Gizlilik Modu (ekran paylaşımı)", () => SetPrivacyMode(!Settings.PrivacyMode), isChecked: Settings.PrivacyMode));
         menu.Items.Add(TrayItem("Kutuları Kilitle", () => SetLockFences(!Settings.LockFences), isChecked: Settings.LockFences));
         menu.Items.Add(new Separator());
         menu.Items.Add(TrayItem("Ayarlar…", OpenSettings));

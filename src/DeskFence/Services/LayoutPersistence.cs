@@ -82,6 +82,34 @@ public sealed class LayoutPersistence
             File.Move(tmp, LayoutPath);
     }
 
+    /// <summary>Geçerli yerleşim ve ayarları taşınabilir bir yedek dosyasına dışa aktarır.</summary>
+    public void ExportTo(string destinationPath, LayoutData data)
+    {
+        data.SchemaVersion = LayoutData.CurrentSchemaVersion;
+        string? dir = Path.GetDirectoryName(destinationPath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+        string tmp = destinationPath + ".tmp";
+        using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            JsonSerializer.Serialize(stream, data, JsonOptions);
+            stream.Flush(flushToDisk: true);
+        }
+        if (File.Exists(destinationPath))
+            File.Replace(tmp, destinationPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+        else
+            File.Move(tmp, destinationPath);
+    }
+
+    /// <summary>Dışa aktarılmış bir yedek dosyasını doğrular ve normalize ederek okur. Geçersizse istisna fırlatır.</summary>
+    public LayoutData ImportFrom(string sourcePath)
+    {
+        var data = JsonSerializer.Deserialize<LayoutData>(File.ReadAllText(sourcePath), JsonOptions)
+            ?? throw new JsonException("Yedek dosyası boş veya geçersiz.");
+        Normalize(data);
+        return data;
+    }
+
     /// <summary>Elle düzenlenmiş/eski dosyalardaki eksik veya hatalı değerleri onarır.</summary>
     private static void Normalize(LayoutData data)
     {
@@ -101,6 +129,7 @@ public sealed class LayoutPersistence
             if (!seenFenceIds.Add(f.Id))
                 f.Id = Guid.NewGuid();
             if (f.FontSize is < 8 or > 24) f.FontSize = 12;
+            if (f.IconSize is < 24 or > 72) f.IconSize = 48;
             if (f.PageIndex < 0) f.PageIndex = 0;
             if (f.PageIndex > maxPage) maxPage = f.PageIndex;
 

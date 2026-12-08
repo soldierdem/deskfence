@@ -468,4 +468,189 @@ public sealed partial class FenceManager
         if (remainingWasDefault)
             _layout.DefaultFenceId = fence.Id;
     }
+
+    // ================================================================== Kutuyu Kutuya Sürükleyip Sekme Yapma
+
+    private FenceWindow? _mergeTarget;
+
+    /// <summary>Bir kutu taşınırken imleç başka bir kutunun başlığındaysa o kutuyu sekme birleştirme hedefi olarak vurgular.</summary>
+    internal void UpdateMergeTarget(FenceWindow dragged)
+    {
+        FenceWindow? next = null;
+        if (Native.NativeMethods.GetCursorPos(out Native.NativeMethods.POINT pt))
+        {
+            foreach (FenceWindow w in _windows.Values)
+            {
+                if (w == dragged || w.Config.PageIndex != dragged.Config.PageIndex) continue;
+                if (w.IsPointInTitleBar(pt.X, pt.Y))
+                {
+                    next = w;
+                    break;
+                }
+            }
+        }
+
+        if (ReferenceEquals(_mergeTarget, next)) return;
+        _mergeTarget?.SetMergeHighlight(false);
+        _mergeTarget = next;
+        _mergeTarget?.SetMergeHighlight(true);
+    }
+
+    /// <summary>Taşıma bittiğinde etkin bir birleştirme hedefi varsa kaynak kutuyu hedefe sekme olarak ekler.</summary>
+    internal bool TryCompleteMerge(FenceWindow source)
+    {
+        FenceWindow? target = _mergeTarget;
+        _mergeTarget?.SetMergeHighlight(false);
+        _mergeTarget = null;
+
+        if (target is null || target == source || !_windows.ContainsKey(target.Config.Id))
+            return false;
+
+        MergeFenceInto(source, target);
+        return true;
+    }
+
+    /// <summary>Kaynak kutunun tüm sekmelerini/içeriğini hedef kutuya yeni sekmeler olarak taşır; diskteki dosyalara dokunmaz.</summary>
+    public void MergeFenceInto(FenceWindow source, FenceWindow target)
+    {
+        FenceConfig src = source.Config;
+        FenceConfig dst = target.Config;
+        if (src == dst) return;
+
+        dst.EnsureTabbed();
+        int firstAddedIndex = dst.Tabs.Count;
+
+        foreach (IFenceBucket b in src.AllBuckets.ToList())
+        {
+            Guid newTabId = b.Id == dst.Id ? Guid.NewGuid() : b.Id;
+            if (_layout.DefaultFenceId == b.Id)
+                _layout.DefaultFenceId = newTabId;
+
+            dst.Tabs.Add(new FenceTabConfig
+            {
+                Id = newTabId,
+                Title = b.Title,
+                IsFolderPortal = b.IsFolderPortal,
+                PortalPath = b.PortalPath,
+                PortalSort = b.PortalSort,
+                Rules = b.Rules,
+                ItemPaths = b.ItemPaths,
+            });
+        }
+
+        dst.ActiveTabIndex = Math.Clamp(firstAddedIndex, 0, dst.Tabs.Count - 1);
+        _layout.Fences.Remove(src);
+        source.CloseIntentionally();
+
+        target.RefreshTabsAndContent();
+        DistributeItems();
+        RequestSave();
+        target.ShowToast("Sekme olarak birleştirildi");
+        Logger.Info($"'{src.Title}' kutusu '{dst.Title}' kutusuna sekme olarak birleştirildi.");
+    }
+
+    // ================================================================== Gizlilik, Kenar Katlama, Görünüm, Yedek & Sıfırlama
+
+    public void SetPrivacyMode(bool enabled)
+    {
+        Settings.PrivacyMode = enabled;
+        foreach (FenceWindow w in _windows.Values)
+            w.ApplyPrivacyMode();
+        UpdateTrayToolTip();
+        RequestSave();
+        Logger.Info(enabled ? "Gizlilik Modu açıldı." : "Gizlilik Modu kapatıldı.");
+    }
+
+    public void SetAutoRollUpAtEdge(bool enabled)
+    {
+        Settings.AutoRollUpAtEdge = enabled;
+        RequestSave();
+    }
+
+    public void SetCornerStyle(CornerStyle style)
+    {
+        Settings.CornerStyle = style;
+        foreach (FenceWindow w in _windows.Values)
+            w.ApplyCornerStyle();
+        RequestSave();
+    }
+
+    public void SetDefaultTitleVisibility(TitleVisibilityMode mode)
+    {
+        Settings.DefaultTitleVisibility = mode;
+        foreach (FenceWindow w in _windows.Values)
+            w.ApplyTitleStyle();
+        RequestSave();
+    }
+
+    /// <summary>Tüm yerleşim ve ayarları seçilen JSON dosyasına dışa aktarır.</summary>
+    public void ExportBackup(string destinationPath)
+    {
+        SyncAllFromWindows();
+        _persistence.ExportTo(destinationPath, _layout);
+        Logger.Info($"Ayarlar dışa aktarıldı: {destinationPath}");
+    }
+
+    /// <summary>Dışa aktarılmış bir JSON yedeğini doğrular ve tüm kutuları yeniden yükler (diskteki dosyalara dokunmaz).</summary>
+    public void ImportBackup(string sourcePath)
+    {
+        LayoutData imported = _persistence.ImportFrom(sourcePath);
+        ReloadFromLayout(imported);
+        Logger.Info($"Ayarlar içe aktarıldı: {sourcePath}");
+    }
+
+    /// <summary>Kutuları ve yerleşimi varsayılan tek "Masaüstü" kutusuna sıfırlar (gerçek masaüstü dosyalarına asla dokunmaz).</summary>
+    public void ResetToDefaults()
+    {
+        var fresh = new LayoutData();
+        ReloadFromLayout(fresh);
+        Logger.Info("DeskFence varsayılan yerleşime sıfırlandı.");
+    }
+
+    private void ReloadFromLayout(LayoutData next)
+    {
+        EndPeek("yeniden yükleme");
+        _quickHidden = false;
+
+        foreach (FenceWindow w in _windows.Values.ToList())
+            w.CloseIntentionally();
+        _windows.Clear();
+
+        _layout.Settings = next.Settings;
+        _layout.DefaultFenceId = next.DefaultFenceId;
+        _layout.PageNames = next.PageNames;
+        _layout.CurrentPageIndex = next.CurrentPageIndex;
+        _layout.Fences = next.Fences;
+        EnsurePagesInitialized();
+
+        if (!AllNormalBuckets.Any())
+        {
+            Rect work = SystemParameters.WorkArea;
+            var first = new FenceConfig
+            {
+                Title = "Masaüstü",
+                Left = work.Left + 40,
+                Top = work.Top + 40,
+                Width = 420,
+                Height = 300,
+                PageIndex = 0,
+            };
+            _layout.Fences.Add(first);
+            _layout.DefaultFenceId = first.Id;
+        }
+
+        foreach (FenceConfig fence in _layout.Fences)
+        {
+            EnsureOnScreen(fence);
+            Open(fence);
+        }
+
+        ConfigureMouse();
+        RegisterPeekHotKey();
+        _ = ApplyDesktopIconsAsync();
+        if (_hasSnapshot)
+            ApplySnapshot(_snapshot);
+        SaveNow();
+        UpdateTrayToolTip();
+    }
 }

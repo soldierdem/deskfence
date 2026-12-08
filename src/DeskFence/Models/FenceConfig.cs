@@ -81,6 +81,21 @@ public sealed class FenceConfig : IFenceBucket
     /// <summary>Görünürlük modu; null = Ayarlar'daki varsayılan mod.</summary>
     public FenceVisibilityMode? VisibilityMode { get; set; }
 
+    /// <summary>İçerik görünüm biçimi: Izgara (Grid) veya Liste (List).</summary>
+    public FenceViewMode ViewMode { get; set; } = FenceViewMode.Grid;
+
+    /// <summary>Izgara görünümündeki simge boyutu (DIP: 32, 48 veya 64).</summary>
+    public int IconSize { get; set; } = 48;
+
+    /// <summary>Başlık çubuğu görünürlüğü; null = Ayarlar'daki varsayılan.</summary>
+    public TitleVisibilityMode? TitleVisibility { get; set; }
+
+    /// <summary>Başlık metni hizalaması (Sol / Orta / Sağ).</summary>
+    public TitleAlignmentMode TitleAlignment { get; set; } = TitleAlignmentMode.Center;
+
+    /// <summary>Bu kutu özel olarak Gizlilik Modu'nda mı (içeriği bulanık/gizli)?</summary>
+    public bool IsPrivate { get; set; }
+
     /// <summary>Masaüstü sayfası dizini (0 = Sayfa 1). Eski layout.json dosyalarında yoksa 0 gelir.</summary>
     public int PageIndex { get; set; }
 

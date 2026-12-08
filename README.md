@@ -8,12 +8,13 @@ Masaüstü simgelerini yarı saydam kutularda (fence) düzenleyen, hafif ve bağ
 
 **Kutular ve sekmeler**
 - Birden çok kutu, sürükle-bırak ile simge taşıma ve sıralama, kutular arası taşıma
-- **Sekmeli kutular:** aynı kutuya birden fazla normal sekme veya Klasör Portalı sekmesi ekleme (`+`), sekmeleri sıralama veya dışarı sürükleyip ayrı kutu olarak çıkarma
-- Akrilik / bulanık / saydam koyu arka plan
-- Görünürlük modları: Normal, **Üzerine gelince göster (Hover-Reveal)** ve **Bukalemun (Chameleon)**
-- Başlığa çift tıkla katla (roll-up), üstüne gelince geçici aç
-- Kilitleme: kutular yanlışlıkla taşınmaz ve boyutlandırılmaz
-- Grid snap: ekran kenarlarına ve diğer kutulara manyetik yapışma (**Alt** basılıyken kapalı)
+- **Sekmeli kutular:** aynı kutuya birden fazla normal sekme veya Klasör Portalı sekmesi ekleme (`+`), kutuyu başka kutunun başlığına sürükleyip birleştirme, sekmeleri sıralama veya dışarı sürükleyip ayrı kutu olarak çıkarma
+- **Görünüm düzeni & arama:** Izgara (32/48/64 px simge boyutu) veya kompakt **Liste görünümü**; kutu/portal içi anlık arama ve filtreleme (**`Ctrl + F`**)
+- Akrilik / bulanık / saydam koyu arka plan, köşe biçimi (Yuvarlak / Hafif / Keskin), başlık çubuğu görünürlüğü ve hizalaması, **duvar kağıdından renk örnekleme** ve özel `#Hex` renk
+- Görünürlük modları: Normal, **Üzerine gelince göster** ve **Bukalemun** (duvar kağıdına karışma)
+- **Gizlilik Modu:** ekran paylaşımı/yayın sırasında tüm kutuları veya seçili kutuyu bulanıklaştırma
+- Başlığa çift tıkla katla (roll-up), üstüne gelince geçici aç, isteğe bağlı ekran üst kenarında otomatik katlama
+- Kilitleme ve Grid snap: ekran kenarlarına ve diğer kutulara manyetik yapışma (**Alt** basılıyken kapalı)
 
 **Masaüstü ve sayfalar**
 - Boş masaüstüne çift tıkla tüm kutuları gizle / göster (Quick-Hide) + kutu bazlı **Hızlı Gizlemeden Hariç Tut**
@@ -37,10 +38,10 @@ Masaüstü simgelerini yarı saydam kutularda (fence) düzenleyen, hafif ve bağ
 **Sistem tepsisi**
 - Yeni Kutu, Yeni Klasör Portalı, Sayfalar (geçiş / ekle / yeniden adlandır / sil), Tümünü Gizle/Göster, Peek, Kutuları Kilitle, Ayarlar, Windows ile Başlat, Çıkış
 
-**Çoklu monitör ve DPI**
-- Per-Monitor V2 DPI farkındalığı
-- Monitör çıkarılınca / çözünürlük değişince ekran dışında kalan kutular görünür alana çekilir
+**Çoklu monitör, yedekleme ve taşıma**
+- Per-Monitor V2 DPI farkındalığı; ekran dışında kalan kutular otomatik görünür alana çekilir
 - Her ekran düzeni için yerleşim otomatik saklanır; elle yerleşim yedeği alınıp geri yüklenebilir
+- Tüm ayarları başka bilgisayara taşımak için **JSON Dışa/İçe Aktar** ve **Varsayılanlara Sıfırla** (gerçek masaüstü dosyalarına dokunmaz)
 
 **Kaynak kullanımı**
 - Boşta **%0 CPU** (sürekli çalışan zamanlayıcı veya animasyon yok)

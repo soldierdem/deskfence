@@ -122,11 +122,52 @@
             </Setter>
         </Style>
 
+        <!-- Liste görünümü simge satırı -->
+        <Style x:Key="FenceListItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Margin" Value="1" />
+            <Setter Property="Padding" Value="6,3,6,3" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <EventSetter Event="MouseDoubleClick" Handler="Item_MouseDoubleClick" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd"
+                                CornerRadius="4"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1AFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#38FFFFFF" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#55FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <ItemsPanelTemplate x:Key="FenceGridPanel">
+            <WrapPanel Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+
+        <ItemsPanelTemplate x:Key="FenceListPanel">
+            <StackPanel Orientation="Vertical" />
+        </ItemsPanelTemplate>
+
         <DataTemplate x:Key="FenceItemTemplate">
-            <!-- Genişlik/satır yüksekliği kutunun yazı boyutuna göre kod tarafında ayarlanır. -->
+            <!-- Genişlik/satır yüksekliği/simge boyutu kod tarafında ayarlanır. -->
             <StackPanel Width="{DynamicResource ItemWidth}" ToolTip="{Binding ToolTip}">
                 <Image Source="{Binding Icon}"
-                       Width="48" Height="48"
+                       Width="{DynamicResource ItemIconSize}" Height="{DynamicResource ItemIconSize}"
                        HorizontalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality" />
                 <Grid Margin="0,4,0,0">
@@ -159,6 +200,43 @@
                              LostKeyboardFocus="ItemEditor_LostKeyboardFocus" />
                 </Grid>
             </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                    <Setter TargetName="NameText" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="NameEditor" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <DataTemplate x:Key="FenceListItemTemplate">
+            <DockPanel ToolTip="{Binding ToolTip}">
+                <Image DockPanel.Dock="Left"
+                       Source="{Binding Icon}"
+                       Width="20" Height="20"
+                       VerticalAlignment="Center"
+                       Margin="0,0,8,0"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
+                <Grid VerticalAlignment="Center">
+                    <TextBlock x:Name="NameText"
+                               Text="{Binding DisplayName}"
+                               Foreground="#F2FFFFFF"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                    <TextBox x:Name="NameEditor"
+                             Visibility="Collapsed"
+                             MaxLength="255"
+                             Padding="2,0"
+                             Background="#E6101010"
+                             Foreground="White"
+                             CaretBrush="White"
+                             SelectionBrush="#8060CDFF"
+                             BorderBrush="#9960CDFF"
+                             BorderThickness="1"
+                             AutomationProperties.Name="Yeni ad"
+                             KeyDown="ItemEditor_KeyDown"
+                             LostKeyboardFocus="ItemEditor_LostKeyboardFocus" />
+                </Grid>
+            </DockPanel>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding IsRenaming}" Value="True">
                     <Setter TargetName="NameText" Property="Visibility" Value="Collapsed" />
@@ -200,8 +278,33 @@
                 <MenuItem x:Name="LockItem" Header="Kutuları Kilitle" IsCheckable="True" Click="Lock_Click" />
                 <MenuItem x:Name="ExcludeQuickHideItem" Header="Hızlı Gizlemeden Hariç Tut" IsCheckable="True" Click="ExcludeQuickHide_Click"
                           ToolTip="Boş masaüstüne çift tıklayınca bu kutu gizlenmez" />
+                <MenuItem x:Name="PrivateFenceItem" Header="Gizlilik Modu (bu kutuyu bulanıklaştır)" IsCheckable="True" Click="PrivateFence_Click"
+                          ToolTip="Ekran paylaşımı/yayın için bu kutudaki simge ve adları gizler" />
+                <MenuItem Header="Ara / Filtrele" InputGestureText="Ctrl+F" Click="SearchMenu_Click" />
                 <Separator />
                 <MenuItem Header="Görünüm">
+                    <MenuItem x:Name="ViewModeMenu" Header="Düzen">
+                        <MenuItem Header="Izgara (Simgeler)" IsCheckable="True" Tag="Grid" Click="ViewMode_Click" />
+                        <MenuItem Header="Liste (Kompakt)" IsCheckable="True" Tag="List" Click="ViewMode_Click" />
+                    </MenuItem>
+                    <MenuItem x:Name="IconSizeMenu" Header="Simge boyutu">
+                        <MenuItem Header="Küçük (32 px)" IsCheckable="True" Tag="32" Click="IconSize_Click" />
+                        <MenuItem Header="Normal (48 px)" IsCheckable="True" Tag="48" Click="IconSize_Click" />
+                        <MenuItem Header="Büyük (64 px)" IsCheckable="True" Tag="64" Click="IconSize_Click" />
+                    </MenuItem>
+                    <MenuItem x:Name="TitleVisibilityMenu" Header="Başlık çubuğu">
+                        <MenuItem x:Name="TitleVisDefaultItem" Header="Varsayılan" IsCheckable="True" Tag="" Click="TitleVisibility_Click" />
+                        <Separator />
+                        <MenuItem Header="Her zaman göster" IsCheckable="True" Tag="Always" Click="TitleVisibility_Click" />
+                        <MenuItem Header="Yalnızca üzerine gelince" IsCheckable="True" Tag="OnHover" Click="TitleVisibility_Click" />
+                        <MenuItem Header="Gizli (minimal)" IsCheckable="True" Tag="Hidden" Click="TitleVisibility_Click" />
+                    </MenuItem>
+                    <MenuItem x:Name="TitleAlignMenu" Header="Başlık hizalaması">
+                        <MenuItem Header="Sola" IsCheckable="True" Tag="Left" Click="TitleAlign_Click" />
+                        <MenuItem Header="Ortala" IsCheckable="True" Tag="Center" Click="TitleAlign_Click" />
+                        <MenuItem Header="Sağa" IsCheckable="True" Tag="Right" Click="TitleAlign_Click" />
+                    </MenuItem>
+                    <Separator />
                     <MenuItem x:Name="VisibilityMenu" Header="Görünürlük">
                         <MenuItem x:Name="VisDefaultItem" Header="Varsayılan" IsCheckable="True" Click="Visibility_Click" Tag="" />
                         <Separator />
@@ -231,6 +334,11 @@
                         <MenuItem Header="Normal" IsCheckable="True" Tag="12" Click="FontSize_Click" />
                         <MenuItem Header="Büyük" IsCheckable="True" Tag="14" Click="FontSize_Click" />
                         <MenuItem Header="Çok büyük" IsCheckable="True" Tag="16" Click="FontSize_Click" />
+                    </MenuItem>
+                    <MenuItem x:Name="CornerStyleMenu" Header="Köşeler (tüm kutular)">
+                        <MenuItem Header="Yuvarlak" IsCheckable="True" Tag="Rounded" Click="CornerStyle_Click" />
+                        <MenuItem Header="Hafif yuvarlak" IsCheckable="True" Tag="SmallRounded" Click="CornerStyle_Click" />
+                        <MenuItem Header="Keskin" IsCheckable="True" Tag="Sharp" Click="CornerStyle_Click" />
                     </MenuItem>
                     <Separator />
                     <MenuItem Header="Arka plan (tüm kutular)">
@@ -277,6 +385,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="32" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -310,11 +419,21 @@
                             AutomationProperties.Name="Geri"
                             Visibility="Collapsed"
                             Click="Back_Click" />
-                    <!-- Sağ üst: kilit simgesi + sekme ekle (+) düğmesi -->
-                    <StackPanel Orientation="Horizontal"
+                    <!-- Sağ üst: gizlilik / kilit simgeleri + ara + sekme ekle (+) düğmeleri -->
+                    <StackPanel x:Name="TitleActionsPanel"
+                                Orientation="Horizontal"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Center"
                                 Margin="0,0,4,0">
+                        <TextBlock x:Name="PrivacyGlyph"
+                                   Text="&#xED1A;"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="11"
+                                   Foreground="#B360CDFF"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,4,0"
+                                   ToolTip="Gizlilik Modu etkin"
+                                   Visibility="Collapsed" />
                         <TextBlock x:Name="LockGlyph"
                                    Text="&#xE72E;"
                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
@@ -325,6 +444,15 @@
                                    ToolTip="Kutular kilitli: taşınamaz ve boyutlandırılamaz"
                                    AutomationProperties.Name="Kutular kilitli"
                                    Visibility="Collapsed" />
+                        <Button x:Name="SearchButton"
+                                Style="{StaticResource TitleButtonStyle}"
+                                Content="&#xE721;"
+                                FontSize="11"
+                                Opacity="0.65"
+                                Width="24" Height="24"
+                                ToolTip="Ara / filtrele  —  Ctrl+F"
+                                AutomationProperties.Name="Ara"
+                                Click="SearchButton_Click" />
                         <Button x:Name="AddTabButton"
                                 Style="{StaticResource TitleButtonStyle}"
                                 Content="&#xE710;"
@@ -384,9 +512,58 @@
                 </ScrollViewer>
             </Border>
 
-            <!-- Simge ızgarası: WrapPanel + dikey kaydırma, Ctrl/Shift ile çoklu seçim, sürükle-bırak -->
+            <!-- Anlık arama/filtre çubuğu (Ctrl+F veya başlıktaki büyüteç) -->
+            <Border x:Name="SearchBar"
+                    Grid.Row="2"
+                    Background="#28000000"
+                    BorderBrush="#22FFFFFF"
+                    BorderThickness="0,0,0,1"
+                    Padding="6,3"
+                    Visibility="Collapsed">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right"
+                            Style="{StaticResource TitleButtonStyle}"
+                            Content="&#xE711;"
+                            FontSize="10"
+                            Width="20" Height="20"
+                            Margin="4,0,0,0"
+                            ToolTip="Aramayı kapat (Esc)"
+                            Click="SearchClose_Click" />
+                    <TextBlock DockPanel.Dock="Left"
+                               Text="&#xE721;"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="11"
+                               Foreground="#99FFFFFF"
+                               VerticalAlignment="Center"
+                               Margin="2,0,6,0" />
+                    <Grid>
+                        <TextBox x:Name="SearchBox"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="White"
+                                 CaretBrush="White"
+                                 SelectionBrush="#8060CDFF"
+                                 FontFamily="Segoe UI Variable Text, Segoe UI"
+                                 FontSize="12"
+                                 VerticalContentAlignment="Center"
+                                 AutomationProperties.Name="Kutu içinde ara"
+                                 TextChanged="SearchBox_TextChanged"
+                                 PreviewKeyDown="SearchBox_PreviewKeyDown" />
+                        <TextBlock x:Name="SearchPlaceholder"
+                                   Text="Ara… (Esc: kapat)"
+                                   Foreground="#66FFFFFF"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="12"
+                                   VerticalAlignment="Center"
+                                   Margin="2,0,0,0"
+                                   IsHitTestVisible="False" />
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <!-- Simge ızgarası / liste görünümü -->
             <ListBox x:Name="ItemsList"
-                     Grid.Row="2"
+                     Grid.Row="3"
                      Background="Transparent"
                      BorderThickness="0"
                      Padding="4"
@@ -394,6 +571,7 @@
                      FontFamily="Segoe UI Variable Text, Segoe UI"
                      ItemContainerStyle="{StaticResource FenceItemStyle}"
                      ItemTemplate="{StaticResource FenceItemTemplate}"
+                     ItemsPanel="{StaticResource FenceGridPanel}"
                      PreviewMouseLeftButtonDown="ItemsList_PreviewMouseLeftButtonDown"
                      PreviewMouseMove="ItemsList_PreviewMouseMove"
                      PreviewMouseLeftButtonUp="ItemsList_PreviewMouseLeftButtonUp"
@@ -411,17 +589,52 @@
                         </ScrollViewer>
                     </ControlTemplate>
                 </ListBox.Template>
-                <ListBox.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <WrapPanel Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                </ListBox.ItemsPanel>
             </ListBox>
+
+            <!-- Gizlilik Modu örtüsü (ekran paylaşımında simge ve adları korur) -->
+            <Border x:Name="PrivacyOverlay"
+                    Grid.Row="3"
+                    Panel.ZIndex="2"
+                    Background="#55000000"
+                    Visibility="Collapsed">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="&#xED1A;"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="20"
+                               Foreground="#CCFFFFFF"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="Gizlilik Modu"
+                               Foreground="#D9FFFFFF"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               HorizontalAlignment="Center"
+                               Margin="0,4,0,6" />
+                    <Button Content="Geçici Göster"
+                            Style="{StaticResource TitleButtonStyle}"
+                            FontFamily="Segoe UI Variable Text, Segoe UI"
+                            FontSize="11"
+                            Padding="10,3"
+                            Background="#33FFFFFF"
+                            Click="PrivacyPeek_Click" />
+                </StackPanel>
+            </Border>
+
+            <!-- Sekme birleştirme vurgusu (başka bir kutu başlık üzerine sürüklendiğinde) -->
+            <Border x:Name="MergeHighlightBorder"
+                    Grid.RowSpan="4"
+                    Panel.ZIndex="3"
+                    CornerRadius="8"
+                    BorderBrush="#E660CDFF"
+                    BorderThickness="2"
+                    Background="#2260CDFF"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed" />
 
             <!-- Kısa bilgi (ör. "3 öğe taşındı") -->
             <Border x:Name="Toast"
-                    Grid.Row="2"
-                    Panel.ZIndex="1"
+                    Grid.Row="3"
+                    Panel.ZIndex="4"
                     VerticalAlignment="Bottom"
                     HorizontalAlignment="Center"
                     Margin="8"
@@ -435,7 +648,7 @@
 
             <!-- Boşken ipucu -->
             <TextBlock x:Name="EmptyHint"
-                       Grid.Row="2"
+                       Grid.Row="3"
                        Margin="12,0"
                        TextAlignment="Center"
                        TextWrapping="Wrap"

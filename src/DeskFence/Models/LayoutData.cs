@@ -51,6 +51,45 @@ public enum DragCreateTrigger
     AltLeftDrag
 }
 
+/// <summary>Kutu içindeki öğelerin görünüm düzeni.</summary>
+public enum FenceViewMode
+{
+    /// <summary>Klasik simge ızgarası.</summary>
+    Grid,
+
+    /// <summary>Sıkı yatay liste satırları (özellikle Klasör Portalları için ideal).</summary>
+    List
+}
+
+/// <summary>Kutu başlık çubuğunun görünürlük davranışı.</summary>
+public enum TitleVisibilityMode
+{
+    /// <summary>Her zaman görünür.</summary>
+    Always,
+
+    /// <summary>Yalnızca fare kutunun üzerindeyken görünür.</summary>
+    OnHover,
+
+    /// <summary>Başlık metni ve şeridi gizli (kutu üst kenardan yine taşınabilir).</summary>
+    Hidden
+}
+
+/// <summary>Kutu başlık metninin yatay hizalaması.</summary>
+public enum TitleAlignmentMode
+{
+    Left,
+    Center,
+    Right
+}
+
+/// <summary>Kutuların köşe yuvarlatma biçimi.</summary>
+public enum CornerStyle
+{
+    Rounded,
+    SmallRounded,
+    Sharp
+}
+
 /// <summary>Uygulama geneli ayarlar.</summary>
 public sealed class AppSettings
 {
@@ -110,12 +149,24 @@ public sealed class AppSettings
 
     /// <summary>Masaüstünde Alt+Sol/Sağ Ok ve Alt+Fare Tekerleği ile sayfalar arası geçiş.</summary>
     public bool PageSwitchEnabled { get; set; } = true;
+
+    /// <summary>Gizlilik modu: ekran paylaşımı/yayın için tüm kutu içeriklerini bulanıklaştırır.</summary>
+    public bool PrivacyMode { get; set; }
+
+    /// <summary>Kutu ekranın üst kenarına sürüklendiğinde otomatik katlansın (Roll-up).</summary>
+    public bool AutoRollUpAtEdge { get; set; }
+
+    /// <summary>Tüm kutular için köşe yuvarlatma biçimi.</summary>
+    public CornerStyle CornerStyle { get; set; } = CornerStyle.Rounded;
+
+    /// <summary>Kutu kendi başlık modunu seçmemişse kullanılan başlık görünürlüğü.</summary>
+    public TitleVisibilityMode DefaultTitleVisibility { get; set; } = TitleVisibilityMode.Always;
 }
 
 /// <summary>layout.json dosyasının kök nesnesi.</summary>
 public sealed class LayoutData
 {
-    public const int CurrentSchemaVersion = 3;
+    public const int CurrentSchemaVersion = 4;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 

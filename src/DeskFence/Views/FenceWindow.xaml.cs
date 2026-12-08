@@ -129,7 +129,9 @@ public partial class FenceWindow : Window
         }
 
         BuildColorMenu();
-        ApplyFontSize();
+        AppendCustomColorMenuItems();
+        ApplyViewMode();
+        ApplyCornerStyle();
         ApplyTint(manager.Settings.Backdrop);
         ItemsList.ItemsSource = Items;
 
@@ -143,6 +145,8 @@ public partial class FenceWindow : Window
             AttachPortal();
         ApplyLockVisuals();
         RefreshTabsUI();
+        ApplyPrivacyMode();
+        ApplyTitleStyle(hoveredOverride: false);
         UpdateTitleChrome();
         UpdateEmptyHint();
     }
@@ -203,7 +207,7 @@ public partial class FenceWindow : Window
         _pin.Attach();
         source.AddHook(SnapAndLockHook);
 
-        WindowEffects.ApplyFrame(source.Handle, FrameBorderColor);
+        WindowEffects.ApplyFrame(source.Handle, FrameBorderColor, _manager.Settings.CornerStyle);
         ApplyBackdrop();
         UpdateRoundRegion();
         ApplyResizeBorders();
@@ -330,14 +334,14 @@ public partial class FenceWindow : Window
         ItemsList.FontSize = fs;
         Resources["ItemLineHeight"] = line;
         Resources["ItemTextMaxHeight"] = line * 2; // En fazla 2 satır
-        Resources["ItemWidth"] = Math.Round(76 + (fs - 12) * 5);
+        ApplyIconSizeResources();
     }
 
     private void UpdateRoundRegion()
     {
         if (Handle == IntPtr.Zero || WindowEffects.IsWindows11) return;
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        WindowEffects.ApplyRoundRegion(Handle, (int)Math.Round(CornerRadiusDip * scale));
+        WindowEffects.ApplyRoundRegion(Handle, (int)Math.Round(CurrentCornerRadiusDip * scale));
     }
 
     // ================================================================ Başlık: taşıma / yeniden adlandırma
@@ -376,6 +380,7 @@ public partial class FenceWindow : Window
         _renaming = true;
 
         TitleEditor.Text = ActiveBucket.Title;
+        ApplyTitleStyle(hoveredOverride: true);
         TitleText.Visibility = Visibility.Hidden;
         TitleEditor.Visibility = Visibility.Visible;
 
@@ -413,7 +418,7 @@ public partial class FenceWindow : Window
 
         TitleEditor.Visibility = Visibility.Collapsed;
         UpdateTitleChrome();
-        TitleText.Visibility = Visibility.Visible;
+        ApplyTitleStyle();
     }
 
     private void TitleEditor_KeyDown(object sender, KeyEventArgs e)
@@ -450,11 +455,16 @@ public partial class FenceWindow : Window
         if (_manager.Settings.ReduceBlurWhileDragging)
             ApplyBackdrop();
 
+        // Başka bir kutunun başlığına sürüklendiyse sekme olarak birleştir.
+        if (_manager.TryCompleteMerge(this))
+            return;
+
         Config.Left = Left;
         Config.Top = Top;
         Config.Width = ActualWidth;
         if (!Config.IsRolledUp) // Katlıyken Config.Height açık yüksekliği korur.
             Config.Height = ActualHeight;
+        CheckEdgeAutoRollUp();
         _manager.RequestSave();
     }
 
@@ -547,6 +557,13 @@ public partial class FenceWindow : Window
 
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         ModifierKeys mods = Keyboard.Modifiers;
+
+        if (key == Key.F && mods == ModifierKeys.Control)
+        {
+            OpenSearch();
+            e.Handled = true;
+            return;
+        }
 
         if (key == Key.Left && mods == ModifierKeys.Alt)
         {
@@ -955,6 +972,7 @@ public partial class FenceWindow : Window
         }
 
         ApplyResizeBorders();
+        ApplyTitleStyle();
         _manager.RequestSave();
     }
 
@@ -975,6 +993,7 @@ public partial class FenceWindow : Window
         base.OnMouseEnter(e);
         _peekCloseTimer.Stop();
         Reveal();
+        ApplyTitleStyle(hoveredOverride: true);
     }
 
     protected override void OnMouseLeave(MouseEventArgs e)
@@ -982,6 +1001,12 @@ public partial class FenceWindow : Window
         base.OnMouseLeave(e);
         if (_peeking)
             _peekCloseTimer.Start();
+        if (_privacyTempPeek && (_manager.Settings.PrivacyMode || Config.IsPrivate))
+        {
+            _privacyTempPeek = false;
+            ApplyPrivacyMode();
+        }
+        ApplyTitleStyle(hoveredOverride: false);
         ScheduleConceal();
     }
 
@@ -1072,11 +1097,13 @@ public partial class FenceWindow : Window
         {
             case ShellTrayNativeMethods.WM_MOVING:
             case ShellTrayNativeMethods.WM_SIZING:
+                bool moving = msg == ShellTrayNativeMethods.WM_MOVING;
+                if (moving)
+                    _manager.UpdateMergeTarget(this);
                 if (_snapContext is not { } ctx)
                     break;
 
                 var r = System.Runtime.InteropServices.Marshal.PtrToStructure<NativeMethods.RECT>(lParam);
-                bool moving = msg == ShellTrayNativeMethods.WM_MOVING;
                 var proposed = new SnapRect(r.Left, r.Top, r.Right, r.Bottom);
                 SnapRect snapped;
                 if (_lastProposed == proposed)
@@ -1664,9 +1691,11 @@ public partial class FenceWindow : Window
         PortalGlyph.Visibility = portal && !canGoBack ? Visibility.Visible : Visibility.Collapsed;
         bool locked = _manager.Settings.LockFences;
         double leftMargin = portal ? 34 : 12;
-        double rightMargin = locked ? 50 : 32;
-        double side = Math.Max(leftMargin, rightMargin);
-        TitleText.Margin = new Thickness(side, 0, side, 0);
+        double rightMargin = 56 + (locked ? 16 : 0) + (PrivacyGlyph.Visibility == Visibility.Visible ? 16 : 0);
+        double side = Config.TitleAlignment == TitleAlignmentMode.Center ? Math.Max(leftMargin, rightMargin) : leftMargin;
+        TitleText.Margin = Config.TitleAlignment == TitleAlignmentMode.Center
+            ? new Thickness(side, 0, side, 0)
+            : new Thickness(leftMargin, 0, rightMargin, 0);
 
         if (!_renaming)
         {
@@ -1686,6 +1715,11 @@ public partial class FenceWindow : Window
 
     private void UpdateEmptyHint()
     {
+        if (!string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            EmptyHint.Text = "Eşleşen öğe bulunamadı";
+            return;
+        }
         EmptyHint.Text = _portal is null
             ? "Öğeleri buraya sürükleyin"
             : _portal.Status switch
@@ -1750,6 +1784,7 @@ public partial class FenceWindow : Window
             : portal ? "Portalı Kaldır (klasöre dokunulmaz)" : "Kutuyu Sil";
 
         PopulateMoveToPageMenu();
+        SyncExtendedContextMenu();
 
         // Portalda sıralama kalıcı bir ayardır (işaretli gösterilir); normal kutuda tek seferlik bir işlemdir.
         foreach (MenuItem item in SortMenu.Items.OfType<MenuItem>())

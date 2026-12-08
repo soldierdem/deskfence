@@ -192,6 +192,7 @@ public partial class FenceWindow
     {
         EndRename(commit: false);
         EndItemRename(commit: false, refocus: false);
+        CloseSearch();
         ItemsList.UnselectAll();
         _scroll ??= ItemsList.Template?.FindName("PART_Scroll", ItemsList) as ScrollViewer;
         _scroll?.ScrollToTop();
