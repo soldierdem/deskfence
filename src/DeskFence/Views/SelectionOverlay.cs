@@ -22,6 +22,8 @@ internal sealed class SelectionOverlay : Window
     private static readonly Brush ValidStroke = Freeze(new SolidColorBrush(Color.FromArgb(0xE6, 0x60, 0xA5, 0xFA)));
     private static readonly Brush InvalidFill = Freeze(new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)));
     private static readonly Brush InvalidStroke = Freeze(new SolidColorBrush(Color.FromArgb(0xAA, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush MarqueeFill = Freeze(new SolidColorBrush(Color.FromArgb(0x42, 0x00, 0x78, 0xD7)));
+    private static readonly Brush MarqueeStroke = Freeze(new SolidColorBrush(Color.FromArgb(0xE6, 0x00, 0x78, 0xD7)));
     private static readonly DoubleCollection Dashes = Freeze(new DoubleCollection { 4, 3 });
 
     private readonly Rectangle _frame;
@@ -85,12 +87,34 @@ internal sealed class SelectionOverlay : Window
     /// <summary>Çerçeveyi verilen fiziksel dikdörtgende gösterir; geçersizse (çok küçük) kesik çizgili gri çizer.</summary>
     public void ShowRect(NativeMethods.RECT r, bool valid, string label)
     {
+        _frame.RadiusX = 6;
+        _frame.RadiusY = 6;
+        _frame.StrokeThickness = 1.5;
         _frame.Fill = valid ? ValidFill : InvalidFill;
         _frame.Stroke = valid ? ValidStroke : InvalidStroke;
         _frame.StrokeDashArray = valid ? null : Dashes;
         _label.Text = label;
         _label.Parent.SetValue(VisibilityProperty, r.Width >= 70 && r.Height >= 30 ? Visibility.Visible : Visibility.Collapsed);
 
+        ShowBounds(r);
+    }
+
+    /// <summary>Klasik Windows masaüstü mavi seçim karesini (keskin köşe, etiketsiz) gösterir.</summary>
+    public void ShowMarquee(NativeMethods.RECT r)
+    {
+        _frame.RadiusX = 0;
+        _frame.RadiusY = 0;
+        _frame.StrokeThickness = 1;
+        _frame.Fill = MarqueeFill;
+        _frame.Stroke = MarqueeStroke;
+        _frame.StrokeDashArray = null;
+        _label.Parent.SetValue(VisibilityProperty, Visibility.Collapsed);
+
+        ShowBounds(r);
+    }
+
+    private void ShowBounds(NativeMethods.RECT r)
+    {
         if (!IsVisible)
             Show();
         if (_hwnd == IntPtr.Zero) return;

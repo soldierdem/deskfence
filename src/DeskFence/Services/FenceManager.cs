@@ -554,6 +554,7 @@ public sealed partial class FenceManager : IDisposable
     public void SetHideDesktopIcons(bool hide)
     {
         Settings.HideDesktopIcons = hide;
+        ConfigureMouse();
         RequestSave();
         _ = ApplyDesktopIconsAsync();
     }

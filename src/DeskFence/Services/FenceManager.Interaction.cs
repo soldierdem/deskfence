@@ -17,11 +17,13 @@ public sealed partial class FenceManager
     private DateTime _peekEndedUtc;
     private readonly DispatcherTimer _traySelectTimer = new();
 
-    // Sürükleyerek çizme
+    // Sürükleyerek çizme ve masaüstü seçim karesi (marquee)
     private SelectionOverlay? _overlay;
     private bool _drawing;
     private bool _drawCancelled;
     private int _drawX0, _drawY0;
+    private bool _marqueeActive;
+    private int _marqueeX0, _marqueeY0;
 
     private void InitInteraction()
     {
@@ -31,6 +33,9 @@ public sealed partial class FenceManager
         _mouse.DragMoved += OnDrawMoved;
         _mouse.DragEnded += OnDrawEnded;
         _mouse.PageSwitchRequested += SwitchPageRelative;
+        _mouse.MarqueeStarted += OnMarqueeStarted;
+        _mouse.MarqueeMoved += OnMarqueeMoved;
+        _mouse.MarqueeEnded += OnMarqueeEnded;
 
         // Tepsi: tek tık Peek'tir ama çift tıkın ilk tıkı da tek tık olarak gelir; çift tık süresi kadar bekle.
         _traySelectTimer.Interval = TimeSpan.FromMilliseconds(NativeMethods.GetDoubleClickTime());
@@ -80,7 +85,7 @@ public sealed partial class FenceManager
     /// <summary>Fare kancasını yalnızca gereken özellikler açıkken kurulu tutar.</summary>
     private void ConfigureMouse() =>
         _mouse.Configure(Settings.QuickHideEnabled, Settings.DragCreateTrigger, _peekActive,
-            Settings.PageSwitchEnabled && PageCount > 1);
+            Settings.PageSwitchEnabled && PageCount > 1, Settings.HideDesktopIcons);
 
     // ================================================================== Quick-Hide: hariç tutma
 
@@ -264,6 +269,7 @@ public sealed partial class FenceManager
     private void OnDrawStarted(int x, int y)
     {
         if (_shuttingDown) return;
+        _marqueeActive = false;
         _drawing = true;
         _drawCancelled = false;
         _drawX0 = x;
@@ -400,5 +406,36 @@ public sealed partial class FenceManager
         RequestSave();
         Logger.Info($"Çizilen alana kutu oluşturuldu: ({r.Left},{r.Top}) {r.Right - r.Left}×{r.Bottom - r.Top} px");
         window.BeginRenameWhenReady();
+    }
+
+    // ================================================================== Masaüstü sol tık seçim karesi (simgeler gizliyken)
+
+    private void OnMarqueeStarted(int x, int y)
+    {
+        if (_shuttingDown || _drawing) return;
+        _marqueeActive = true;
+        _marqueeX0 = x;
+        _marqueeY0 = y;
+        _overlay ??= new SelectionOverlay();
+        _overlay.ShowMarquee(Normalize(x, y, x, y));
+    }
+
+    private void OnMarqueeMoved(int x, int y)
+    {
+        if (!_marqueeActive || _drawing) return;
+        if (InputNativeMethods.IsKeyDown(InputNativeMethods.VK_ESCAPE))
+        {
+            OnMarqueeEnded();
+            return;
+        }
+        _overlay?.ShowMarquee(Normalize(_marqueeX0, _marqueeY0, x, y));
+    }
+
+    private void OnMarqueeEnded()
+    {
+        if (!_marqueeActive) return;
+        _marqueeActive = false;
+        if (!_drawing)
+            _overlay?.HideOverlay();
     }
 }

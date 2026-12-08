@@ -61,6 +61,11 @@ internal sealed class DesktopMouseHook : IDisposable
     private int _gesture;          // Her basışta artar; geç gelen sınıflandırma sonuçlarını ayıklar.
     private int _classification;   // 0 = bilinmiyor, 1 = boş masaüstü, 2 = simge/başka (iş parçacıkları arası)
 
+    // Masaüstü simgeleri gizliyken sol tık alışkanlık seçim karesi (marquee)
+    private bool _marqueePending;
+    private bool _marqueeActive;
+    private POINT _marqueeDownPoint;
+
     /// <param name="isEmptyDesktop">Nokta boş masaüstü mü (yavaş olabilir; iş parçacığı havuzunda çağrılır).</param>
     public DesktopMouseHook(Func<int, int, bool> isEmptyDesktop)
     {
@@ -79,6 +84,7 @@ internal sealed class DesktopMouseHook : IDisposable
     private volatile int _dragTrigger;
     private volatile bool _reportButtonDowns;
     private volatile bool _pageSwitchEnabled;
+    private volatile bool _marqueeEnabled;
 
     public bool DoubleClickEnabled { get => _doubleClickEnabled; set => _doubleClickEnabled = value; }
 
@@ -89,6 +95,9 @@ internal sealed class DesktopMouseHook : IDisposable
 
     /// <summary>true iken boş masaüstünde Alt+Tekerlek ve masaüstü odaktayken Alt+Sol/Sağ sayfa değiştirir.</summary>
     public bool PageSwitchEnabled { get => _pageSwitchEnabled; set => _pageSwitchEnabled = value; }
+
+    /// <summary>true iken (Windows simgeleri gizliyken) boş masaüstünde sol tık sürükleyerek seçim karesi çizilir.</summary>
+    public bool MarqueeEnabled { get => _marqueeEnabled; set => _marqueeEnabled = value; }
 
     // --- Olaylar: KANCA İŞ PARÇACIĞINDA tetiklenir; dinleyici bloklamamalı -----------
 
@@ -109,6 +118,11 @@ internal sealed class DesktopMouseHook : IDisposable
 
     /// <summary>Masaüstü sayfası geçiş isteği: -1 önceki sayfa, +1 sonraki sayfa.</summary>
     public event Action<int>? PageSwitch;
+
+    /// <summary>Boş masaüstünde sol tık seçim karesi (marquee) başladı / hareket etti / bitti.</summary>
+    public event Action<int, int>? MarqueeStarted;
+    public event Action<int, int>? MarqueeMoved;
+    public event Action? MarqueeEnded;
 
     public bool IsInstalled => _hook != IntPtr.Zero;
 
@@ -202,6 +216,12 @@ internal sealed class DesktopMouseHook : IDisposable
                 }
                 if (_doubleClickEnabled && !altHeld)
                     DetectDoubleClick(info);
+                if (_marqueeEnabled && !altHeld && _state == DragState.Idle && IsDesktopSurface(info.pt))
+                {
+                    _marqueePending = true;
+                    _marqueeActive = false;
+                    _marqueeDownPoint = info.pt;
+                }
                 break;
 
             case WM_RBUTTONDOWN:
@@ -238,17 +258,41 @@ internal sealed class DesktopMouseHook : IDisposable
                 break; // Hareket asla yutulmaz.
 
             case WM_LBUTTONUP:
+                if (!injected && (_marqueePending || _marqueeActive))
+                {
+                    bool wasActive = _marqueeActive;
+                    _marqueePending = false;
+                    _marqueeActive = false;
+                    if (wasActive)
+                        MarqueeEnded?.Invoke();
+                }
+                if (injected || _state == DragState.Idle) break;
+                if (_rightButton) break; // Sağ tuş sürüklemesi.
+
+                DragState leftState = _state;
+                _state = DragState.Idle;
+                switch (leftState)
+                {
+                    case DragState.Pending:
+                        PostThreadMessage(_threadId, WM_APP_REPLAY_CLICK, IntPtr.Zero, IntPtr.Zero);
+                        return (IntPtr)1;
+                    case DragState.Dragging:
+                        DragEnded?.Invoke(info.pt.X, info.pt.Y);
+                        return (IntPtr)1;
+                }
+                break;
+
             case WM_RBUTTONUP:
                 if (injected || _state == DragState.Idle) break;
-                if ((msg == WM_RBUTTONUP) != _rightButton) break; // Diğer tuş.
+                if (!_rightButton) break; // Sol tuş sürüklemesi.
 
-                DragState state = _state;
+                DragState rightState = _state;
                 _state = DragState.Idle;
-                switch (state)
+                switch (rightState)
                 {
                     case DragState.Pending:
                         // Sürüklenmedi: normal tık. Explorer'ın kendi menüsü/davranışı için yeniden oynat.
-                        PostThreadMessage(_threadId, WM_APP_REPLAY_CLICK, _rightButton ? (IntPtr)1 : IntPtr.Zero, IntPtr.Zero);
+                        PostThreadMessage(_threadId, WM_APP_REPLAY_CLICK, (IntPtr)1, IntPtr.Zero);
                         return (IntPtr)1;
                     case DragState.Dragging:
                         DragEnded?.Invoke(info.pt.X, info.pt.Y);
@@ -306,6 +350,21 @@ internal sealed class DesktopMouseHook : IDisposable
 
     private void OnMove(POINT pt)
     {
+        if (_marqueeActive)
+        {
+            MarqueeMoved?.Invoke(pt.X, pt.Y);
+        }
+        else if (_marqueePending)
+        {
+            if (Math.Abs(pt.X - _marqueeDownPoint.X) >= _dragX || Math.Abs(pt.Y - _marqueeDownPoint.Y) >= _dragY)
+            {
+                _marqueePending = false;
+                _marqueeActive = true;
+                MarqueeStarted?.Invoke(_marqueeDownPoint.X, _marqueeDownPoint.Y);
+                MarqueeMoved?.Invoke(pt.X, pt.Y);
+            }
+        }
+
         if (_state == DragState.Dragging)
         {
             DragMoved?.Invoke(pt.X, pt.Y);
