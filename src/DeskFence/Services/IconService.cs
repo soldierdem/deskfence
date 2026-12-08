@@ -53,6 +53,9 @@ internal sealed class IconService
 
     private BitmapSource? Load(string path)
     {
+        if (DesktopService.IsVirtualShellPath(path))
+            return LoadVirtualShellIcon(path);
+
         string ext = Path.GetExtension(path);
         if (ext.Length > 0 && ThumbnailExtensions.Contains(ext) && File.Exists(path))
         {
@@ -71,7 +74,40 @@ internal sealed class IconService
         if (result == IntPtr.Zero)
             return null;
 
-        int key = info.iIcon; // Alt 24 bit: görüntü indeksi, üst 8 bit: kaplama indeksi.
+        return LoadFromImageListKey(info.iIcon);
+    }
+
+    private BitmapSource? LoadVirtualShellIcon(string shellPath)
+    {
+        IntPtr pidl = IntPtr.Zero;
+        try
+        {
+            if (SHParseDisplayName(shellPath, IntPtr.Zero, out pidl, 0, out _) != 0 || pidl == IntPtr.Zero)
+                return null;
+
+            var info = new SHFILEINFO();
+            IntPtr result = SHGetFileInfo(pidl, 0, ref info, (uint)Marshal.SizeOf<SHFILEINFO>(),
+                SHGFI_PIDL | SHGFI_SYSICONINDEX | SHGFI_ICON | SHGFI_OVERLAYINDEX | SHGFI_LARGEICON);
+            if (info.hIcon != IntPtr.Zero)
+                DestroyIcon(info.hIcon);
+            if (result == IntPtr.Zero)
+                return null;
+
+            return LoadFromImageListKey(info.iIcon);
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (pidl != IntPtr.Zero)
+                ILFree(pidl);
+        }
+    }
+
+    private BitmapSource? LoadFromImageListKey(int key)
+    {
         if (_cache.TryGetValue(key, out BitmapSource? cached))
             return cached;
 

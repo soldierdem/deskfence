@@ -42,9 +42,26 @@ internal sealed class DesktopService : IDisposable
     /// <summary>Kullanıcının kendi masaüstü klasörü (dışarıdan bırakılan dosyalar buraya alınır).</summary>
     public string UserDesktopFolder => _folders.Count > 0 ? _folders[0].Path : string.Empty;
 
-    /// <summary>Yol doğrudan bir masaüstü klasörünün içinde mi (alt klasörde değil)?</summary>
+    public const string VirtualPrefix = "shell:::";
+    public const string RecycleBinPath = "shell:::{645FF040-5081-101B-9F08-00AA002F954E}";
+
+    private static readonly (string Clsid, string FallbackName, bool DefaultVisible)[] SystemDesktopIcons =
+    {
+        ("{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "Bu Bilgisayar", false),
+        ("{645FF040-5081-101B-9F08-00AA002F954E}", "Geri Dönüşüm Kutusu", true),
+        ("{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}", "Denetim Masası", false),
+        ("{59031a47-3f72-44a7-89c5-5595fe6b30ee}", "Kullanıcı Dosyaları", false),
+        ("{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}", "Ağ", false),
+    };
+
+    /// <summary>Sanal Windows sistem simgesi mi (Geri Dönüşüm Kutusu, Bu Bilgisayar, Denetim Masası vb.)?</summary>
+    public static bool IsVirtualShellPath(string path) =>
+        path.StartsWith(VirtualPrefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Yol doğrudan bir masaüstü klasörünün içinde mi veya sanal masaüstü sistem simgesi mi?</summary>
     public bool IsDirectlyOnDesktop(string path)
     {
+        if (IsVirtualShellPath(path)) return true;
         string? parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path));
         return parent is not null
             && _folders.Any(f => string.Equals(Path.TrimEndingDirectorySeparator(f.Path), parent, StringComparison.OrdinalIgnoreCase));
@@ -170,8 +187,89 @@ internal sealed class DesktopService : IDisposable
             }
         }
 
+        items.AddRange(ScanSystemDesktopIcons());
         items.Sort(CompareItems);
         return items;
+    }
+
+    /// <summary>
+    /// Windows "Masaüstü simge ayarları"nda açık olan sistem simgelerini (Geri Dönüşüm Kutusu,
+    /// Bu Bilgisayar, Denetim Masası, Ağ, Kullanıcı Dosyaları) tarar.
+    /// </summary>
+    private static List<DesktopItem> ScanSystemDesktopIcons()
+    {
+        var list = new List<DesktopItem>();
+        foreach ((string clsid, string fallbackName, bool defaultVisible) in SystemDesktopIcons)
+        {
+            if (!IsSystemDesktopIconVisible(clsid, defaultVisible))
+                continue;
+
+            string shellPath = VirtualPrefix + clsid;
+            string displayName = GetVirtualDisplayName(shellPath, fallbackName);
+            DateTime stamp = DateTime.MinValue;
+            if (string.Equals(shellPath, RecycleBinPath, StringComparison.OrdinalIgnoreCase))
+            {
+                // Geri Dönüşüm Kutusu boş/dolu geçişinde ikonu otomatik tazelensin.
+                stamp = new DateTime(IsRecycleBinEmpty() ? 1 : 2, DateTimeKind.Utc);
+            }
+            list.Add(new DesktopItem(shellPath, displayName, IsFolder: false, IsShortcut: false, IsCommon: false, stamp));
+        }
+        return list;
+    }
+
+    private static bool IsSystemDesktopIconVisible(string clsid, bool defaultVisible)
+    {
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel")
+                ?? Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\ClassicStartMenu");
+            if (key?.GetValue(clsid) is int hidden)
+                return hidden == 0;
+            return defaultVisible;
+        }
+        catch (System.Security.SecurityException)
+        {
+            return defaultVisible;
+        }
+    }
+
+    private static string GetVirtualDisplayName(string shellPath, string fallback)
+    {
+        IntPtr pidl = IntPtr.Zero;
+        try
+        {
+            if (SHParseDisplayName(shellPath, IntPtr.Zero, out pidl, 0, out _) == 0 && pidl != IntPtr.Zero)
+            {
+                var info = new SHFILEINFO();
+                if (SHGetFileInfo(pidl, 0, ref info, (uint)Marshal.SizeOf<SHFILEINFO>(), SHGFI_PIDL | SHGFI_DISPLAYNAME) != IntPtr.Zero
+                    && !string.IsNullOrWhiteSpace(info.szDisplayName))
+                    return info.szDisplayName;
+            }
+        }
+        catch
+        {
+        }
+        finally
+        {
+            if (pidl != IntPtr.Zero)
+                ILFree(pidl);
+        }
+        return fallback;
+    }
+
+    private static bool IsRecycleBinEmpty()
+    {
+        try
+        {
+            var info = new SHQUERYRBINFO { cbSize = Marshal.SizeOf<SHQUERYRBINFO>() };
+            return SHQueryRecycleBin(null, ref info) == 0 && info.i64NumItems == 0;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     /// <summary>

@@ -31,7 +31,7 @@ public partial class FenceWindow : Window
     private static readonly Duration FadeDuration = TimeSpan.FromMilliseconds(200);
     private const double AutoScrollMargin = 24;
     private const double AutoScrollStep = 14;
-    private static readonly Color FrameBorderColor = Color.FromRgb(0x3C, 0x3C, 0x3C);
+    private static readonly Color FrameBorderColor = Color.FromRgb(0x28, 0x28, 0x28);
 
     /// <summary>Hızlı renk paleti (koyu tonlar: beyaz etiketler her zaman okunur kalır).</summary>
     private static readonly (string Name, string Hex)[] Palette =
@@ -309,8 +309,8 @@ public partial class FenceWindow : Window
     {
         double opacity = mode switch
         {
-            // Akrilikte tonu DWM çiziyor; WPF yalnızca hafif bir derinlik katar.
-            BackdropMode.Acrylic => 0.10,
+            // Akrilikte tonu DWM çizer; WPF katmanı da kutuya daha koyu, mat derinlik katar.
+            BackdropMode.Acrylic => Math.Clamp(Config.Opacity * 0.45, 0.14, 0.45),
             // Blur / saydam koyu: kaydırıcıdaki değer doğrudan görünen opaklıktır.
             // Alt sınır: katmanlı pencerede alfa=0 olan pikseller tıklamayı geçirir.
             _ => Math.Clamp(Config.Opacity, 0.05, 1),
@@ -502,22 +502,23 @@ public partial class FenceWindow : Window
         ModifierKeys mods = Keyboard.Modifiers;
         List<DesktopItemViewModel> selected = SelectedInDisplayOrder();
         IReadOnlyList<string> paths = selected.Select(i => i.FullPath).ToList();
+        bool anyVirtual = paths.Any(DesktopService.IsVirtualShellPath);
 
         switch (key)
         {
-            case Key.Enter when mods == ModifierKeys.Alt && paths.Count > 0:
+            case Key.Enter when mods == ModifierKeys.Alt && paths.Count > 0 && !anyVirtual:
                 ShellFileActions.ShowProperties(paths, Handle);
                 break;
             case Key.Enter when mods == ModifierKeys.None && selected.Count > 0:
                 OpenItems(selected);
                 break;
-            case Key.F2 when selected.Count == 1:
+            case Key.F2 when selected.Count == 1 && !anyVirtual:
                 BeginItemRename(selected[0]);
                 break;
-            case Key.Delete when paths.Count > 0:
+            case Key.Delete when paths.Count > 0 && !anyVirtual:
                 _ = RecycleAsync(paths);
                 break;
-            case Key.C when mods == ModifierKeys.Control && paths.Count > 0:
+            case Key.C when mods == ModifierKeys.Control && paths.Count > 0 && !anyVirtual:
                 ShellFileActions.CopyToClipboard(paths);
                 break;
             default:
@@ -1210,7 +1211,7 @@ public partial class FenceWindow : Window
         if (monitor != IntPtr.Zero && ShellTrayNativeMethods.GetMonitorInfo(monitor, ref info))
             work = info.rcWork;
 
-        int margin = (int)Math.Round(8 * scale);
+        int margin = (int)Math.Round(SnapEngine.DefaultFenceGapDip * scale);
         int width = Math.Min(r.Right - r.Left, work.Right - work.Left - 2 * margin);
         int height = Math.Min(r.Bottom - r.Top, work.Bottom - work.Top - 2 * margin);
         int minX = work.Left + margin, minY = work.Top + margin;
@@ -1541,6 +1542,7 @@ public partial class FenceWindow : Window
     public void BeginItemRename(DesktopItemViewModel vm)
     {
         if (_renaming || _renamingItem is not null) return;
+        if (DesktopService.IsVirtualShellPath(vm.FullPath)) return;
         if (!File.Exists(vm.FullPath) && !Directory.Exists(vm.FullPath)) return;
 
         _renamingItem = vm;

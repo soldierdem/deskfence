@@ -68,6 +68,22 @@ public sealed class BuiltInItemCommands : IItemCommandProvider
             IsDefault = true,
             Execute = context.Open,
         };
+
+        // Sanal sistem simgeleri (Bu Bilgisayar, Geri Dönüşüm Kutusu, Denetim Masası vb.): dosya işlemleri uygulanmaz.
+        if (paths.Any(DesktopService.IsVirtualShellPath))
+        {
+            if (single && string.Equals(paths[0], DesktopService.RecycleBinPath, StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new ItemCommand
+                {
+                    Header = "Geri Dönüşüm Kutusu'nu Boşalt",
+                    BeginsGroup = true,
+                    Execute = () => _ = Task.Run(() => Native.ShellNativeMethods.SHEmptyRecycleBin(owner, null, 0)),
+                };
+            }
+            yield break;
+        }
+
         yield return new ItemCommand
         {
             Header = "Klasörde Göster",

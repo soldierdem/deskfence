@@ -22,11 +22,11 @@ public partial class FenceWindow
     private bool _pageAnimating;
 
     // --- Sekme şeridi sürükleme / ayırma durumu ---------------------------------------
-    private static readonly Brush ActiveTabBg = FreezeBrush(new SolidColorBrush(Color.FromArgb(0x42, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush ActiveTabBorder = FreezeBrush(new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush HoverTabBg = FreezeBrush(new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush InactiveTabFg = FreezeBrush(new SolidColorBrush(Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush ActiveTabFg = FreezeBrush(new SolidColorBrush(Color.FromArgb(0xF8, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush ActiveTabBg = FreezeBrush(new SolidColorBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush ActiveTabBorder = FreezeBrush(new SolidColorBrush(Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush HoverTabBg = FreezeBrush(new SolidColorBrush(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush InactiveTabFg = FreezeBrush(new SolidColorBrush(Color.FromArgb(0x8E, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush ActiveTabFg = FreezeBrush(new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF)));
 
     private FenceTabConfig? _draggingTab;
     private Point _tabDragStart;

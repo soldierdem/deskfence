@@ -58,8 +58,8 @@ public static class SnapEngine
         var xLines = new List<(int Value, bool ForLeft, bool ForRight)>();
         foreach (SnapRect a in workAreas)
         {
-            xLines.Add((a.Left, true, false));
-            xLines.Add((a.Right, false, true));
+            xLines.Add((a.Left + gap, true, false));
+            xLines.Add((a.Right - gap, false, true));
         }
         foreach (SnapRect o in others)
         {
@@ -89,8 +89,8 @@ public static class SnapEngine
         var yLines = new List<(int Value, bool ForTop, bool ForBottom)>();
         foreach (SnapRect a in workAreas)
         {
-            yLines.Add((a.Top, true, false));
-            yLines.Add((a.Bottom, false, true));
+            yLines.Add((a.Top + gap, true, false));
+            yLines.Add((a.Bottom - gap, false, true));
         }
         foreach (SnapRect o in others)
         {

@@ -346,7 +346,7 @@ public sealed partial class FenceManager : IDisposable
     /// </summary>
     public async void HandlePortalDrop(string folder, IReadOnlyList<string> paths, ImportMode mode)
     {
-        var sources = paths.Where(p => !IsDirectChildOf(p, folder) && !IsSameOrAncestor(p, folder)).ToList();
+        var sources = paths.Where(p => !DesktopService.IsVirtualShellPath(p) && !IsDirectChildOf(p, folder) && !IsSameOrAncestor(p, folder)).ToList();
         if (sources.Count == 0) return;
 
         IReadOnlyList<string> destinations = FileImportService.PlanDestinations(sources, folder, mode);

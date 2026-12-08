@@ -24,13 +24,19 @@ public static class ShellLauncher
             // .NET, MTA iş parçacığından çağrıldığında ShellExecuteEx'i kendi STA iş parçacığında çalıştırır.
             await Task.Run(() =>
             {
+                if (DesktopService.IsVirtualShellPath(path))
+                {
+                    using Process? _ = Process.Start(new ProcessStartInfo("explorer.exe", path) { UseShellExecute = true });
+                    return;
+                }
+
                 var psi = new ProcessStartInfo(path) { UseShellExecute = true };
 
                 // Doğrudan .exe'lerde çalışma klasörü kendi klasörü olsun (kısayollar kendi ayarını kullanır).
                 if (string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase))
                     psi.WorkingDirectory = Path.GetDirectoryName(path) ?? string.Empty;
 
-                using Process? _ = Process.Start(psi);
+                using Process? __ = Process.Start(psi);
             });
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == ERROR_CANCELLED)

@@ -6,6 +6,7 @@ namespace DeskFence.Native;
 internal static class ShellNativeMethods
 {
     public const uint SHGFI_LARGEICON = 0x000000000;
+    public const uint SHGFI_PIDL = 0x000000008;
     public const uint SHGFI_OVERLAYINDEX = 0x000000040;
     public const uint SHGFI_ICON = 0x000000100;
     public const uint SHGFI_DISPLAYNAME = 0x000000200;
@@ -32,6 +33,26 @@ internal static class ShellNativeMethods
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr SHGetFileInfo(IntPtr pidl, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SHParseDisplayName(string pszName, IntPtr pbc, out IntPtr ppidl, uint sfgaoIn, out uint psfgaoOut);
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    public struct SHQUERYRBINFO
+    {
+        public int cbSize;
+        public long i64Size;
+        public long i64NumItems;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SHQueryRecycleBin(string? pszRootPath, ref SHQUERYRBINFO pSHQueryRBInfo);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SHEmptyRecycleBin(IntPtr hwnd, string? pszRootPath, uint dwFlags);
 
     [DllImport("shell32.dll", EntryPoint = "SHGetImageList")]
     public static extern int SHGetImageList(int iImageList, ref Guid riid, out IImageList ppv);

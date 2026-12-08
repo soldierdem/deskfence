@@ -198,7 +198,8 @@
                             <CheckBox x:Name="QuickHideBox" Content="Boş masaüstüne çift tıkla: tüm kutuları gizle / göster" Checked="QuickHide_Changed" Unchecked="QuickHide_Changed" />
                             <TextBlock Style="{StaticResource Note}" Text="Belirli bir kutuyu her zaman görünür bırakmak için: kutuya sağ tık → Hızlı Gizlemeden Hariç Tut." />
                             <CheckBox x:Name="HideIconsBox" Content="Windows'un kendi masaüstü simgelerini gizle" Checked="HideIcons_Changed" Unchecked="HideIcons_Changed" />
-                            <CheckBox x:Name="RestoreIconsBox" Content="Çıkışta Windows masaüstü simgelerini geri göster" Margin="24,4,0,2" Checked="RestoreIcons_Changed" Unchecked="RestoreIcons_Changed" />
+                            <CheckBox x:Name="RestoreIconsBox" Content="DeskFence'ten çıkarken Windows simgelerini geri göster" Margin="24,4,0,2" Checked="RestoreIcons_Changed" Unchecked="RestoreIcons_Changed" />
+                            <TextBlock Style="{StaticResource Note}" Margin="46,1,0,0" Text="DeskFence'i tamamen kapattığınızda (Tepsi → Çıkış) masaüstünüz boş kalmasın diye Windows'un gizlenen kendi simgelerini otomatik geri açar." />
                         </StackPanel>
                     </Border>
 

@@ -10,6 +10,7 @@ using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using DeskFence.Models;
 using DeskFence.Native;
+using DeskFence.Services;
 using DeskFence.ViewModels;
 
 namespace DeskFence.Views;
@@ -21,7 +22,7 @@ namespace DeskFence.Views;
 /// </summary>
 public partial class FenceWindow
 {
-    private static readonly Brush TitleBarDefaultBrush = FreezeBrush(new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush TitleBarDefaultBrush = FreezeBrush(new SolidColorBrush(Color.FromArgb(0x38, 0x00, 0x00, 0x00)));
 
     private string _searchQuery = string.Empty;
     private bool _privacyTempPeek;
@@ -360,10 +361,11 @@ public partial class FenceWindow
         if (host is null) return;
 
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        int edgeTarget = host.Work.Top + (int)Math.Round(SnapEngine.DefaultFenceGapDip * scale);
         int topEdgeTolerance = (int)Math.Round(10 * scale);
-        int unrollDistance = (int)Math.Round(28 * scale);
+        int unrollDistance = (int)Math.Round(32 * scale);
 
-        if (Math.Abs(r.Top - host.Work.Top) <= topEdgeTolerance)
+        if (r.Top <= edgeTarget + topEdgeTolerance)
         {
             if (!Config.IsRolledUp)
             {
@@ -372,7 +374,7 @@ public partial class FenceWindow
                 ShowToast("Üst kenarda otomatik katlandı");
             }
         }
-        else if (_autoRolledAtEdge && Config.IsRolledUp && r.Top - host.Work.Top > unrollDistance)
+        else if (_autoRolledAtEdge && Config.IsRolledUp && r.Top - edgeTarget > unrollDistance)
         {
             _autoRolledAtEdge = false;
             ToggleRollUp();
