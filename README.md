@@ -53,10 +53,10 @@ Masaüstü simgelerini yarı saydam kutularda (fence) düzenleyen, hafif ve bağ
 
 | Dosya | Açıklama |
 |---|---|
-| `DeskFence-<sürüm>-win-x64.exe` | Küçük (~400 KB) tek EXE. **[.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0)** kurulu olmalı |
-| `DeskFence-<sürüm>-win-x64-selfcontained.zip` | Kurulum gerektirmeyen tek EXE (~156 MB, zip içinde) |
+| `DeskFence-<sürüm>-Setup-x64.exe` *(Önerilen)* | Türkçe kurulum sihirbazı (~55 MB). Başlat Menüsü, *Uygulamalar ve Özellikler* kaldırma kaydı ve otomatik başlatma dahil; ekstra .NET kurulumu gerektirmez |
+| `DeskFence-<sürüm>-win-x64.exe` | Taşınabilir küçük (~500 KB) tek EXE. **[.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0)** kurulu olmalı |
 
-Kurulum yok: EXE'yi istediğiniz klasöre koyup çalıştırın. Windows ile başlaması için tepsi menüsünden **Windows ile Başlat**'ı işaretleyin.
+Kurulum varsayılan olarak `%LocalAppData%\Programs\DeskFence` konumuna yapılır (yönetici izni gerekmez; isterseniz kurulumda tüm kullanıcılar için `Program Files` seçebilirsiniz). Yeni sürüm kurulumu mevcut ayarlarınızı (`%AppData%\DeskFence`) koruyarak üzerine günceller.
 
 > EXE imzalı olmadığı için Windows SmartScreen ilk açılışta uyarı gösterebilir: **Ek bilgi ▸ Yine de çalıştır**.
 

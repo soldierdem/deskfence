@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release etiketi (ör. 0.8.1)'
+        description: 'Release etiketi (ör. 0.8.2)'
         required: true
 
 permissions:
@@ -46,27 +46,37 @@ jobs:
           dotnet publish src/DeskFence/DeskFence.csproj -p:PublishProfile=SelfContained -p:Version=$ver
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Package release assets and SHA256SUMS
+      - name: Build Windows Setup Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ver = '${{ steps.ver.outputs.ver }}'
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DAppVersion=$ver" "/DSourceExe=..\publish\self-contained\DeskFence.exe" "/DOutputDir=..\release-assets" "installer\DeskFence.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package portable EXE and SHA256SUMS
+        id: pkg
         shell: pwsh
         run: |
           $ver = '${{ steps.ver.outputs.ver }}'
           $outDir = 'release-assets'
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
+          $setupName = "DeskFence-$ver-Setup-x64.exe"
           $exeName = "DeskFence-$ver-win-x64.exe"
-          $zipName = "DeskFence-$ver-win-x64-selfcontained.zip"
           Copy-Item 'publish/framework-dependent/DeskFence.exe' "$outDir/$exeName" -Force
-          Compress-Archive -Path 'publish/self-contained/DeskFence.exe' -DestinationPath "$outDir/$zipName" -CompressionLevel Optimal
 
-          $h1 = (Get-FileHash "$outDir/$exeName" -Algorithm SHA256).Hash.ToLowerInvariant()
-          $h2 = (Get-FileHash "$outDir/$zipName" -Algorithm SHA256).Hash.ToLowerInvariant()
-          @("$h1  $exeName", "$h2  $zipName") | Set-Content -Path "$outDir/SHA256SUMS.txt" -Encoding ASCII
+          $hSetup = (Get-FileHash "$outDir/$setupName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $hExe = (Get-FileHash "$outDir/$exeName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          @("$hSetup  $setupName", "$hExe  $exeName") | Set-Content -Path "$outDir/SHA256SUMS.txt" -Encoding ASCII
 
+          $setupMb = [math]::Round((Get-Item "$outDir/$setupName").Length / 1MB)
           $exeKb = [math]::Round((Get-Item "$outDir/$exeName").Length / 1KB)
-          $zipMb = [math]::Round((Get-Item "$outDir/$zipName").Length / 1MB)
+          "setup_mb=$setupMb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "exe_kb=$exeKb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "zip_mb=$zipMb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-        id: pkg
 
       - name: Create or update GitHub Release
         env:
@@ -75,8 +85,8 @@ jobs:
         run: |
           $tag = '${{ steps.ver.outputs.tag }}'
           $ver = '${{ steps.ver.outputs.ver }}'
+          $setupMb = '${{ steps.pkg.outputs.setup_mb }}'
           $exeKb = '${{ steps.pkg.outputs.exe_kb }}'
-          $zipMb = '${{ steps.pkg.outputs.zip_mb }}'
           $title = "DeskFence $ver"
 
           $prevTag = git describe --tags --abbrev=0 "$tag^" 2>$null
@@ -93,10 +103,10 @@ jobs:
 
           | Dosya | Ne zaman? |
           |---|---|
-          | **DeskFence-$ver-win-x64.exe** (~$exeKb KB) | Bilgisayarda [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) varsa veya kurabiliyorsanız |
-          | **DeskFence-$ver-win-x64-selfcontained.zip** (~$zipMb MB) | Hiçbir şey kurmadan çalışsın istiyorsanız. Zip'i açın, içindeki tek ``DeskFence.exe``'yi çalıştırın |
+          | **DeskFence-$ver-Setup-x64.exe** (~$setupMb MB) | **Önerilen:** Türkçe kurulum sihirbazı. Başlat Menüsü, *Uygulamalar ve Özellikler* kaldırma kaydı ve otomatik başlatma dahil; ekstra .NET kurulumu gerektirmez |
+          | **DeskFence-$ver-win-x64.exe** (~$exeKb KB) | Taşınabilir tek EXE ([.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) gerektirir) |
 
-          Kurulum yok: EXE'yi istediğiniz klasöre koyup çalıştırın. Ayarlar ``%AppData%\DeskFence`` altında saklanır.
+          Kurulum varsayılan olarak ``%LocalAppData%\Programs\DeskFence`` klasörüne yapılır; ayarlarınız ``%AppData%\DeskFence`` altında saklanır ve güncellemelerde korunur.
 
           > EXE imzalı değildir; Windows SmartScreen ilk açılışta uyarabilir: **Ek bilgi ▸ Yine de çalıştır**.
 
@@ -111,8 +121,8 @@ jobs:
           $notes | Set-Content -Path $notesPath -Encoding UTF8
 
           $files = @(
+            "release-assets/DeskFence-$ver-Setup-x64.exe",
             "release-assets/DeskFence-$ver-win-x64.exe",
-            "release-assets/DeskFence-$ver-win-x64-selfcontained.zip",
             "release-assets/SHA256SUMS.txt"
           )
 
